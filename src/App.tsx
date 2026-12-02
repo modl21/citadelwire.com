@@ -39,7 +39,6 @@ const defaultConfig: AppConfig = {
       { url: 'wss://premium.primal.net', read: true, write: true },
       { url: 'wss://relay.ditto.pub', read: true, write: true },
       { url: 'wss://nos.lol', read: true, write: true },
-      { url: 'wss://antiprimal.net', read: true, write: true },
     ],
     updatedAt: 0,
   },

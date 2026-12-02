@@ -23,7 +23,6 @@ const SUPPORTER_RELAYS = [
   'wss://relay.ditto.pub',
   'wss://nos.lol',
   'wss://relay.nostr.band',
-  'wss://antiprimal.net',
 ];
 
 function isHexPubkey(value: unknown): value is string {

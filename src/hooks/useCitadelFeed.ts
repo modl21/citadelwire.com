@@ -17,7 +17,6 @@ export const CITADEL_FEED_RELAYS = [
   'wss://premium.primal.net',
   'wss://relay.ditto.pub',
   'wss://nos.lol',
-  'wss://antiprimal.net',
 ];
 
 /** Single relay REQ page size (most Nostr relays cap single-filter limits at 500). */

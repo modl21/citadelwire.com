@@ -26,7 +26,6 @@ const RELAYS = [
   'wss://premium.primal.net',
   'wss://relay.ditto.pub',
   'wss://nos.lol',
-  'wss://antiprimal.net',
 ];
 
 // Fetch enough history so weekly, forward, and morning sub-feeds always contain multiple editions.
