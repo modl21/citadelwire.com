@@ -1,0 +1,17 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "CITADEL WIRE — Briefings",
+  "home_page_url": "https://citadelwire.com",
+  "feed_url": "https://citadelwire.com/feed/briefings.json",
+  "description": "Morning, Daily, Weekly, Forward, and Editor Wires without hourly updates.",
+  "icon": "https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg",
+  "favicon": "https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg",
+  "language": "en",
+  "authors": [
+    {
+      "name": "CITADEL WIRE",
+      "url": "https://citadelwire.com"
+    }
+  ],
+  "items": []
+}

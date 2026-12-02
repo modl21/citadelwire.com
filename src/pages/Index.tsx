@@ -10,8 +10,9 @@ import { TickerBar } from '@/components/TickerBar';
 import { getPostType, useCitadelFeed, CITADEL_FEED_LIMIT, CITADEL_PUBKEY, type PostType } from '@/hooks/useCitadelFeed';
 import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
+import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, History, Loader2, RefreshCw, Rss, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, History, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { WireSchedule } from '@/components/WireSchedule';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
@@ -665,15 +666,7 @@ const Index = () => {
               <span className="hidden sm:inline">Live</span>
               <span className="hidden md:inline text-emerald-300/80">Auto-refresh</span>
             </div>
-            <a
-              href="/feed.xml"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden md:block p-2 rounded-full hover:bg-muted/60 transition-colors text-amber-500/60 hover:text-amber-500"
-              title="RSS Feed"
-            >
-              <Rss className="h-4 w-4" />
-            </a>
+            <RssButton />
             <ThemeToggleButton />
             <DonateButton />
             <button
