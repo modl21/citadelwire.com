@@ -891,7 +891,7 @@ export function DonateButton() {
       <>
         <button
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 transition-colors text-xs font-semibold"
+          className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 transition-colors text-[11px] sm:text-xs font-semibold shrink-0"
         >
           <Zap className="h-3.5 w-3.5" />
           Donate

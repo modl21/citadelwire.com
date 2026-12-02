@@ -121,12 +121,14 @@ const RssFeedList = memo(function RssFeedList() {
     }
   }, [toast]);
 
-  const renderFeedRow = (feed: RssFeedOption, featured = false) => {
+  const renderFeedRow = (feed: RssFeedOption, featured = false, compact = false) => {
     const isCopied = copiedId === feed.id;
     return (
       <div
         key={feed.id}
-        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
+        className={`flex items-center justify-between gap-2 rounded-xl border px-3 transition-colors ${
+          compact ? 'py-1.5' : 'py-2'
+        } ${
           featured
             ? 'border-amber-500/35 bg-amber-500/[0.06]'
             : 'border-border/50 bg-muted/20 hover:bg-muted/35'
@@ -143,7 +145,7 @@ const RssFeedList = memo(function RssFeedList() {
               </span>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+          <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
             {feed.description}
           </p>
         </div>
@@ -179,8 +181,8 @@ const RssFeedList = memo(function RssFeedList() {
   };
 
   return (
-    <div className="space-y-3.5">
-      <div className="space-y-2">
+    <div className="min-w-0 w-full space-y-3">
+      <div className="space-y-1.5">
         {PRIMARY_FEEDS.map((feed) => renderFeedRow(feed, feed.id === 'briefings'))}
       </div>
 
@@ -188,10 +190,10 @@ const RssFeedList = memo(function RssFeedList() {
         <div className="px-0.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60">
           Individual Editions
         </div>
-        {EDITION_FEEDS.map((feed) => renderFeedRow(feed))}
+        {EDITION_FEEDS.map((feed) => renderFeedRow(feed, false, true))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5">
         <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60">
           JSON Feed 1.1
         </span>
@@ -224,7 +226,7 @@ export function RssButton() {
     <button
       type="button"
       onClick={() => setOpen(true)}
-      className="inline-flex p-2 rounded-full hover:bg-muted/60 transition-colors text-amber-500/70 hover:text-amber-500"
+      className="inline-flex p-1.5 sm:p-2 rounded-full hover:bg-muted/60 transition-colors text-amber-500/70 hover:text-amber-500"
       title="Subscribe via RSS"
       aria-label="RSS Feeds"
     >
@@ -239,10 +241,10 @@ export function RssButton() {
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetContent
             side="bottom"
-            className="rounded-t-2xl max-h-[88dvh] overflow-y-auto px-4 pb-8 pt-5 will-change-transform"
+            className="rounded-t-2xl max-h-[88dvh] overflow-y-auto overflow-x-hidden px-4 pb-8 pt-5 will-change-transform"
             onOpenAutoFocus={(event) => event.preventDefault()}
           >
-            <SheetHeader className="pb-3 text-left">
+            <SheetHeader className="min-w-0 pb-3 text-left">
               <SheetTitle className="flex items-center gap-2 text-base font-bold">
                 <Rss className="h-4 w-4 text-amber-400" />
                 RSS &amp; JSON Feeds
@@ -263,10 +265,10 @@ export function RssButton() {
       {trigger}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="sm:max-w-[430px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 will-change-transform"
+          className="sm:max-w-[480px] max-h-[88dvh] overflow-y-auto overflow-x-hidden rounded-2xl gap-3 p-5 will-change-transform"
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
-          <DialogHeader className="pb-1 text-left">
+          <DialogHeader className="min-w-0 pr-6 pb-1 text-left">
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
               <Rss className="h-4 w-4 text-amber-400" />
               RSS &amp; JSON Feeds

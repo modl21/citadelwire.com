@@ -79,11 +79,11 @@ const VisitorCounter = memo(function VisitorCounter() {
 
   return (
     <div
-      className="inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-muted/30 px-2.5 py-1 text-[11px] font-medium text-muted-foreground/80"
+      className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full border border-border/50 bg-muted/30 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-muted-foreground/80"
       title="Visitors"
       aria-label={`Visitors ${pageViews.toLocaleString('en-US')}`}
     >
-      <Eye className="h-3.5 w-3.5 text-sky-400" />
+      <Eye className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-400" />
       <span className="hidden sm:inline">Visitors</span>
       <span className="tabular-nums text-foreground/90">
         {isPageViewsLoading ? '…' : pageViews.toLocaleString('en-US')}
@@ -121,7 +121,7 @@ const ThemeToggleButton = memo(function ThemeToggleButton() {
     <button
       type="button"
       onClick={() => setTheme(isLightMode ? 'dark' : 'light')}
-      className="p-2 rounded-full hover:bg-muted/60 transition-colors text-muted-foreground/55 hover:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40"
+      className="p-1.5 sm:p-2 rounded-full hover:bg-muted/60 transition-colors text-muted-foreground/55 hover:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40"
       title={isLightMode ? 'Switch to dark mode' : 'Switch to light mode'}
       aria-label={isLightMode ? 'Switch to dark mode' : 'Switch to light mode'}
       aria-pressed={isLightMode}
@@ -653,12 +653,12 @@ const Index = () => {
       {/* Sticky header: brand + live price ticker stay pinned; schedule sits below on mobile for extra reading room */}
       <header className="sticky top-0 z-50 safe-top bg-background/95 md:bg-background/85 md:backdrop-blur-md border-b border-border/40">
         {/* Top row: identity + refresh */}
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-3 pb-2 flex items-center justify-between">
+        <div className="max-w-2xl mx-auto px-3 sm:px-6 pt-3 pb-2 flex items-center justify-between gap-1.5">
           <BrandIdentity />
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <VisitorCounter />
             <div
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400"
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 sm:px-2.5 py-1 text-[11px] font-semibold text-emerald-400"
               title="Auto refresh is enabled. New CITADEL WIRE posts appear automatically without interrupting playback."
               aria-label="Auto refresh enabled"
             >
