@@ -20,9 +20,7 @@ export const SUPPORTER_DONATION_KIND = 9703;
 
 const SUPPORTER_RELAYS = [
   'wss://premium.primal.net',
-  'wss://relay.primal.net',
   'wss://relay.ditto.pub',
-  'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://relay.nostr.band',
   'wss://antiprimal.net',

@@ -24,9 +24,8 @@ const SITE_URL = 'https://citadelwire.com';
 const OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
 const RELAYS = [
   'wss://premium.primal.net',
-  'wss://relay.primal.net',
   'wss://relay.ditto.pub',
-  'wss://relay.damus.io',
+  'wss://nos.lol',
   'wss://antiprimal.net',
 ];
 

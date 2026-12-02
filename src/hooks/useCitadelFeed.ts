@@ -15,7 +15,6 @@ export const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf5
  */
 export const CITADEL_FEED_RELAYS = [
   'wss://premium.primal.net',
-  'wss://relay.primal.net',
   'wss://relay.ditto.pub',
   'wss://nos.lol',
   'wss://antiprimal.net',
