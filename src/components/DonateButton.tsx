@@ -19,8 +19,25 @@ import { useToast } from '@/hooks/useToast';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 const LIGHTNING_ADDRESS = 'odellxyz@lexe.app';
+const BITCOIN_ONCHAIN_URL = 'https://pay.zaprite.com/pl_RYA8Fjr7xU';
 const MONERO_ADDRESS = '88QY5YvXaBHHwLNdpHBZ8M5vuw9HcqHCKhGrzhwLYKDaKSyoZVMNVmcfytToVjYU8bDPyrFn8d529bE7wgTr4s2FRLdxq4R';
 const CRYPTO_DONATION_URL = 'https://trocador.app/anonpay/?ticker_to=xmr&network_to=Mainnet&address=88QY5YvXaBHHwLNdpHBZ8M5vuw9HcqHCKhGrzhwLYKDaKSyoZVMNVmcfytToVjYU8bDPyrFn8d529bE7wgTr4s2FRLdxq4R&fiat_equiv=USD&name=Donate&description=Support+Wire&ticker_from=usdc&network_from=base&bgcolor=00000000';
+
+function BitcoinIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 256 256"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="128" cy="128" r="128" fill="#F7931A" />
+      <path
+        fill="#FFFFFF"
+        d="M180.5 111.7c2.4-16-9.8-24.6-26.5-30.3l5.4-21.7-13.2-3.3-5.3 21.1c-3.5-.9-7-1.7-10.6-2.5l5.3-21.3-13.2-3.3-5.4 21.7c-2.9-.7-5.7-1.3-8.4-2l0-.1-18.2-4.5-3.5 14.1s9.8 2.2 9.6 2.4c5.3 1.3 6.3 4.9 6.1 7.7l-6.1 24.6c.4.1.8.2 1.4.4l-1.4-.3-8.6 34.4c-.6 1.6-2.3 4-6 3.1.1.2-9.6-2.4-9.6-2.4l-6.6 15.1 17.2 4.3c3.2.8 6.3 1.6 9.4 2.4l-5.5 22 13.2 3.3 5.4-21.7c3.6 1 7.1 1.9 10.5 2.7l-5.4 21.6 13.2 3.3 5.5-21.9c22.5 4.3 39.4 2.5 46.5-17.8 5.7-16.4-.3-25.8-12.1-32 8.6-2 15.1-7.6 16.9-19.3zm-30.2 42.3c-4.1 16.4-31.7 7.5-40.6 5.3l7.2-29.1c9 2.2 37.7 6.7 33.4 23.8zm4.1-42.6c-3.7 14.9-26.7 7.3-34.1 5.5l6.6-26.4c7.4 1.9 31.4 5.3 27.5 20.9z"
+      />
+    </svg>
+  );
+}
 
 function MoneroIcon({ className }: { className?: string }) {
   return (
@@ -451,28 +468,60 @@ export const DonateContent = memo(function DonateContent({
 
       <Button onClick={handleGetInvoice} className="w-full" disabled={isLoading}>
         <Zap className="h-4 w-4 mr-2" />
-        {isLoading ? 'Getting invoice...' : 'Donate Bitcoin'}
+        {isLoading ? 'Getting invoice...' : 'Donate Bitcoin (Lightning)'}
       </Button>
 
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full"
-        onClick={handleMoneroDonate}
-      >
-        <MoneroIcon className="h-4 w-4 mr-2" />
-        Donate Monero
-      </Button>
+      <div className="relative flex items-center py-0.5">
+        <div className="flex-grow border-t border-border/50" />
+        <span className="mx-3 shrink-0 text-[11px] uppercase tracking-wider text-muted-foreground/50">
+          or donate with
+        </span>
+        <div className="flex-grow border-t border-border/50" />
+      </div>
 
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full"
-        onClick={() => window.open(CRYPTO_DONATION_URL, '_blank', 'noopener,noreferrer')}
-      >
-        <ArrowRight className="h-4 w-4 mr-2" />
-        Donate Crypto
-      </Button>
+      <div className="space-y-2.5">
+        <Button
+          variant="outline"
+          className="w-full"
+          asChild
+        >
+          <a
+            href={BITCOIN_ONCHAIN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <BitcoinIcon className="h-4 w-4 mr-2 shrink-0" />
+            Donate Bitcoin (On-Chain)
+            <ExternalLink className="h-3.5 w-3.5 ml-1.5 opacity-50 shrink-0" />
+          </a>
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={handleMoneroDonate}
+        >
+          <MoneroIcon className="h-4 w-4 mr-2 shrink-0" />
+          Donate Monero
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          asChild
+        >
+          <a
+            href={CRYPTO_DONATION_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ArrowRight className="h-4 w-4 mr-2 shrink-0" />
+            Donate Crypto
+          </a>
+        </Button>
+      </div>
     </div>
   );
 });
