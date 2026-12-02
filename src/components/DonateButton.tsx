@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/useToast';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 const LIGHTNING_ADDRESS = 'odellxyz@lexe.app';
-const BITCOIN_ONCHAIN_URL = 'https://pay.zaprite.com/pl_RYA8Fjr7xU';
+const BITCOIN_ONCHAIN_URL = 'https://pay.zaprite.com/pl_nrklzif3Yc';
 const MONERO_ADDRESS = '88QY5YvXaBHHwLNdpHBZ8M5vuw9HcqHCKhGrzhwLYKDaKSyoZVMNVmcfytToVjYU8bDPyrFn8d529bE7wgTr4s2FRLdxq4R';
 const CRYPTO_DONATION_URL = 'https://trocador.app/anonpay/?ticker_to=xmr&network_to=Mainnet&address=88QY5YvXaBHHwLNdpHBZ8M5vuw9HcqHCKhGrzhwLYKDaKSyoZVMNVmcfytToVjYU8bDPyrFn8d529bE7wgTr4s2FRLdxq4R&fiat_equiv=USD&name=Donate&description=Support+Wire&ticker_from=usdc&network_from=base&bgcolor=00000000';
 
