@@ -1,6 +1,7 @@
 import type { NostrEvent } from '@nostrify/nostrify';
 import type { PostType } from '@/hooks/useCitadelFeed';
 import { getPostUtcSlug } from '@/lib/nostrPost';
+import { getSectionHeadingText, isWireTitleLine, parseLabeledBullet } from '@/lib/wireFormatting';
 
 interface StyledRun {
   text: string;
@@ -41,6 +42,7 @@ const POST_TYPE_COLORS_DARK: Record<PostType, { accent: string; badgeBg: string;
   'standard': { accent: '#f59e0b', badgeBg: 'rgba(245, 158, 11, 0.14)', badgeText: '#fcd34d' },
   'live-wire': { accent: '#f87171', badgeBg: 'rgba(248, 113, 113, 0.16)', badgeText: '#fca5a5' },
   'code-wire': { accent: '#facc15', badgeBg: 'rgba(250, 204, 21, 0.15)', badgeText: '#fde047' },
+  'morning-wire': { accent: '#fbbf24', badgeBg: 'rgba(251, 191, 36, 0.16)', badgeText: '#fde68a' },
   'daily-wire': { accent: '#34d399', badgeBg: 'rgba(52, 211, 153, 0.15)', badgeText: '#6ee7b7' },
   'weekly-wire': { accent: '#38bdf8', badgeBg: 'rgba(56, 189, 248, 0.15)', badgeText: '#7dd3fc' },
   'forward-wire': { accent: '#fb923c', badgeBg: 'rgba(251, 146, 60, 0.15)', badgeText: '#fdba74' },
@@ -51,6 +53,7 @@ const POST_TYPE_COLORS_LIGHT: Record<PostType, { accent: string; badgeBg: string
   'standard': { accent: '#b45309', badgeBg: 'rgba(180, 83, 9, 0.10)', badgeText: '#92400e' },
   'live-wire': { accent: '#b91c1c', badgeBg: 'rgba(185, 28, 28, 0.10)', badgeText: '#991b1b' },
   'code-wire': { accent: '#a16207', badgeBg: 'rgba(161, 98, 7, 0.10)', badgeText: '#854d0e' },
+  'morning-wire': { accent: '#b45309', badgeBg: 'rgba(180, 83, 9, 0.11)', badgeText: '#92400e' },
   'daily-wire': { accent: '#047857', badgeBg: 'rgba(4, 120, 87, 0.10)', badgeText: '#065f46' },
   'weekly-wire': { accent: '#0369a1', badgeBg: 'rgba(3, 105, 161, 0.10)', badgeText: '#075985' },
   'forward-wire': { accent: '#c2410c', badgeBg: 'rgba(194, 65, 12, 0.10)', badgeText: '#9a3412' },
@@ -117,19 +120,6 @@ function getDisplayUrl(url: string): string {
   } catch {
     return url;
   }
-}
-
-function isTitleLine(line: string, lineIndex: number, allLines: string[]): boolean {
-  const trimmed = line.trim();
-  if (!trimmed || lineIndex > 2 || trimmed.length > 120) return false;
-  if (trimmed.endsWith('.') && !trimmed.match(/\d+\./)) return false;
-  const nextContentLine = allLines.slice(lineIndex + 1).find((l) => l.trim().length > 0);
-  if (!nextContentLine) return false;
-  const hasEmoji = /^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/u.test(trimmed);
-  const isShort = trimmed.length < 80;
-  const letters = trimmed.replace(/[^a-zA-Z]/g, '');
-  const isMostlyUppercase = letters.length > 3 && trimmed.replace(/[^A-Z]/g, '').length / letters.length > 0.6;
-  return (hasEmoji && isShort) || isMostlyUppercase || (lineIndex === 0 && isShort && !trimmed.match(/^\d+[.)]/));
 }
 
 function isNumberedListItem(line: string): boolean {
@@ -343,14 +333,44 @@ export async function renderPostScreenshotPng(
         continue;
       }
 
+      // Standalone all-caps section heading (TODAY, ON DECK, THE DAY, THE WEEK, WEEK IN MARKETS, OUTLOOK, CALENDAR, WATCHLIST, NEWS, SOFTWARE, FORWARD, etc.)
+      const sectionHeading = getSectionHeadingText(trimmed, i, lines);
+      if (sectionHeading) {
+        y += 8;
+        const headingFont = fontSpec(800, 11.5);
+        const headingColor = postType === 'standard' ? palette.mutedText : palette.accent;
+        mctx.font = headingFont;
+        const headingWidth = mctx.measureText(sectionHeading).width;
+        ops.push({
+          type: 'line',
+          x: CONTENT_X,
+          y,
+          runs: [{ text: sectionHeading, font: headingFont, color: headingColor }],
+        });
+        const ruleStartX = CONTENT_X + headingWidth + 12;
+        if (ruleStartX < CONTENT_X + CONTENT_W - 20) {
+          ops.push({
+            type: 'rule',
+            x: ruleStartX,
+            y: y - 4,
+            x2: CONTENT_X + CONTENT_W,
+            color: palette.ruleColor,
+          });
+        }
+        y += 22;
+        i++;
+        continue;
+      }
+
       // Header / title line
-      if (!forceFirstLineAsHeadline && isTitleLine(trimmed, i, lines)) {
+      if (!forceFirstLineAsHeadline && isWireTitleLine(trimmed, i, lines)) {
         const titleColor = postType === 'standard' ? palette.text : palette.accent;
+        const isMarketLine = /^bitcoin\s*\$/i.test(trimmed);
         addWrapped(
-          [{ text: cleanInlineMarkdown(trimmed), font: fontSpec(800, 14), color: titleColor }],
+          [{ text: cleanInlineMarkdown(trimmed), font: fontSpec(isMarketLine ? 700 : 800, isMarketLine ? 12.5 : 14), color: titleColor }],
           0,
-          21,
-          8,
+          isMarketLine ? 19 : 21,
+          isMarketLine ? 10 : 6,
         );
         i++;
         continue;
@@ -379,8 +399,41 @@ export async function renderPostScreenshotPng(
                 });
               },
             );
+          } else if (isBulletListItem(cur)) {
+            const rawItem = cur.replace(/^[-•–]\s*/, '');
+            const labeled = parseLabeledBullet(rawItem);
+            let itemRuns: StyledRun[];
+            if (labeled) {
+              itemRuns = [
+                { text: `${cleanInlineMarkdown(labeled.label)}: `, font: fontSpec(700, 15), color: palette.text },
+                { text: cleanInlineMarkdown(labeled.body), font: fontSpec(400, 15), color: palette.bodyText },
+              ];
+            } else {
+              const catMatch = rawItem.match(/^(\*{0,2})([^:–—\-\n]{2,50}?)(\*{0,2})\s*[:–—\-]\s+(.+)$/s);
+              itemRuns = catMatch
+                ? [
+                  { text: `${catMatch[2].trim()} — `, font: fontSpec(700, 15.5), color: palette.text },
+                  { text: cleanInlineMarkdown(catMatch[4].trim()), font: fontSpec(600, 15.5), color: palette.text },
+                ]
+                : [{ text: cleanInlineMarkdown(rawItem), font: fontSpec(600, 15.5), color: palette.text }];
+            }
+
+            addWrapped(
+              itemRuns,
+              18,
+              22.5,
+              7,
+              (firstY) => {
+                ops.push({
+                  type: 'bullet',
+                  x: CONTENT_X + 5,
+                  y: firstY - 5,
+                  color: palette.accent,
+                });
+              },
+            );
           } else {
-            const rawItem = cur.replace(/^\d+[.)]\s*/, '').replace(/^[-•–]\s*/, '');
+            const rawItem = cur.replace(/^\d+[.)]\s*/, '');
             const catMatch = rawItem.match(/^(\*{0,2})([^:–—\-\n]{2,50}?)(\*{0,2})\s*[:–—\-]\s+(.+)$/s);
             const itemRuns: StyledRun[] = catMatch
               ? [
@@ -467,7 +520,8 @@ export async function renderPostScreenshotPng(
         !isBulletListItem(lines[i].trim()) &&
         !isSubItem(lines[i].trim()) &&
         !lines[i].trim().startsWith('>') &&
-        (forceFirstLineAsHeadline || !isTitleLine(lines[i].trim(), i, lines))
+        !getSectionHeadingText(lines[i].trim(), i, lines) &&
+        (forceFirstLineAsHeadline || !isWireTitleLine(lines[i].trim(), i, lines))
       ) {
         paraLines.push(lines[i].trim());
         i++;
@@ -475,18 +529,11 @@ export async function renderPostScreenshotPng(
 
       if (paraLines.length > 0) {
         const text = cleanInlineMarkdown(paraLines.join(' '));
-        const isSectionHeader = text.length <= 24 && text === text.toUpperCase() && /[A-Z]/.test(text);
         addWrapped(
-          [
-            {
-              text,
-              font: isSectionHeader ? fontSpec(800, 12) : fontSpec(400, 15.5),
-              color: isSectionHeader ? palette.mutedText : palette.bodyText,
-            },
-          ],
+          [{ text, font: fontSpec(400, 15.5), color: palette.bodyText }],
           0,
-          isSectionHeader ? 20 : 24,
-          isSectionHeader ? 6 : 11,
+          24,
+          11,
         );
       }
     }

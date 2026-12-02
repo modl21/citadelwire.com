@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { type NostrEvent } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
+import { getSectionHeadingText, isWireTitleLine, parseLabeledBullet } from '@/lib/wireFormatting';
 
 interface NoteContentProps {
   event: NostrEvent;
@@ -81,27 +82,6 @@ function renderInline(text: string): string {
   return html;
 }
 
-/** Detect if a line looks like a title/headline (short, no period, possibly has emoji prefix). */
-function isTitleLine(line: string, lineIndex: number, allLines: string[]): boolean {
-  const trimmed = line.trim();
-  if (!trimmed) return false;
-  if (lineIndex > 2) return false; // Only first few lines can be titles
-  if (trimmed.length > 120) return false; // Too long for a title
-  if (trimmed.endsWith('.') && !trimmed.match(/\d+\./)) return false; // Ends with period (not a numbered item)
-
-  // Check if next non-empty line exists (title should have content after it)
-  const nextContentLine = allLines.slice(lineIndex + 1).find(l => l.trim().length > 0);
-  if (!nextContentLine) return false;
-
-  // Has emoji prefix or is ALL CAPS or is notably short
-  const hasEmoji = /^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/u.test(trimmed);
-  const isShort = trimmed.length < 80;
-  const isMostlyUppercase = trimmed.replace(/[^a-zA-Z]/g, '').length > 3 &&
-    trimmed.replace(/[^A-Z]/g, '').length / trimmed.replace(/[^a-zA-Z]/g, '').length > 0.6;
-
-  return (hasEmoji && isShort) || isMostlyUppercase || (lineIndex === 0 && isShort && !trimmed.match(/^\d+[\.\)]/));
-}
-
 /** Detect if a line is a numbered list item. */
 function isNumberedListItem(line: string): boolean {
   return /^\s*\d+[\.\)]\s/.test(line);
@@ -117,7 +97,7 @@ function isSubItem(line: string): boolean {
   return /^\s*--\s/.test(line);
 }
 
-/** Render a list item, highlighting the leading category/title if present. */
+/** Render a numbered/headline list item, highlighting a leading category/title if present. */
 function renderListItem(text: string, showMoreInfo: boolean): string {
   // Match patterns like "TITLE: rest", "TITLE - rest", "TITLE — rest", "**TITLE**: rest"
   const categoryMatch = text.match(/^(\*{0,2})([^:–—\-\n]{2,50}?)(\*{0,2})\s*[:–—\-]\s+(.+)$/s);
@@ -126,6 +106,15 @@ function renderListItem(text: string, showMoreInfo: boolean): string {
     return `<strong>${escapeHtml(title.trim())}</strong> — <span class="story-headline">${renderInline(rest.trim())}${showMoreInfo ? renderMoreInfoButton(rest.trim()) : ''}</span>`;
   }
   return `<span class="story-headline">${renderInline(text)}${showMoreInfo ? renderMoreInfoButton(text) : ''}</span>`;
+}
+
+/** Render a bullet item, styling "- <Label>: <body text>" cleanly for scannability. */
+function renderBulletListItem(text: string, showMoreInfo: boolean): string {
+  const labeled = parseLabeledBullet(text);
+  if (labeled) {
+    return `<li class="labeled-bullet"><span class="bullet-label">${escapeHtml(labeled.label)}:</span> <span class="bullet-body">${renderInline(labeled.body)}</span></li>`;
+  }
+  return `<li>${renderListItem(text, showMoreInfo)}</li>`;
 }
 
 /** Nest sub-items (class="sub-item") under the preceding parent <li>. */
@@ -175,8 +164,16 @@ function renderContent(content: string, showMoreInfo: boolean, titleClassName?: 
       continue;
     }
 
-    // Title detection
-    if (isTitleLine(trimmed, i, lines)) {
+    // Standalone all-caps section heading (TODAY, ON DECK, THE DAY, THE WEEK, WEEK IN MARKETS, OUTLOOK, CALENDAR, WATCHLIST, NEWS, SOFTWARE, FORWARD, etc.)
+    const sectionHeading = getSectionHeadingText(trimmed, i, lines);
+    if (sectionHeading) {
+      blocks.push(`<h4 class="wire-section-heading">${escapeHtml(sectionHeading)}</h4>`);
+      i++;
+      continue;
+    }
+
+    // Wire header / title line
+    if (isWireTitleLine(trimmed, i, lines)) {
       const titleClasses = titleClassName ? ` class="${escapeHtml(titleClassName)}"` : '';
       blocks.push(`<h3${titleClasses}>${renderInline(trimmed)}</h3>`);
       i++;
@@ -213,7 +210,7 @@ function renderContent(content: string, showMoreInfo: boolean, titleClassName?: 
       continue;
     }
 
-    // Bullet list
+    // Bullet list (supports "- <Label>: <body text>" as well as legacy bullets)
     if (isBulletListItem(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && (isBulletListItem(lines[i].trim()) || isSubItem(lines[i].trim()))) {
@@ -223,7 +220,7 @@ function renderContent(content: string, showMoreInfo: boolean, titleClassName?: 
           items.push(`<li class="sub-item">${renderInline(subText)}</li>`);
         } else {
           const itemText = currentLine.replace(/^\s*[-•–]\s*/, '');
-          items.push(`<li>${renderListItem(itemText, showMoreInfo)}</li>`);
+          items.push(renderBulletListItem(itemText, showMoreInfo));
         }
         i++;
       }
@@ -249,8 +246,10 @@ function renderContent(content: string, showMoreInfo: boolean, titleClassName?: 
       lines[i].trim() &&
       !isNumberedListItem(lines[i].trim()) &&
       !isBulletListItem(lines[i].trim()) &&
+      !isSubItem(lines[i].trim()) &&
       !lines[i].trim().startsWith('>') &&
-      !isTitleLine(lines[i].trim(), i, lines)
+      !getSectionHeadingText(lines[i].trim(), i, lines) &&
+      !isWireTitleLine(lines[i].trim(), i, lines)
     ) {
       paraLines.push(lines[i].trim());
       i++;

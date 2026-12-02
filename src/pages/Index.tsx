@@ -226,17 +226,52 @@ const POST_TYPE_FILTERS: {
   type: PostType;
   label: string;
   shortLabel: string;
+  urlSlug: string;
   description: string;
   accentClassName: string;
 }[] = [
-  { type: 'standard', label: 'MAIN WIRE', shortLabel: 'Main', description: '120+ global sources', accentClassName: 'text-amber-300' },
-  { type: 'editor-wire', label: 'EDITOR WIRE', shortLabel: 'Editor', description: 'Hand-picked by the editor', accentClassName: 'text-cyan-300' },
-  { type: 'code-wire', label: 'CODE WIRE', shortLabel: 'Code', description: '400+ open source projects', accentClassName: 'text-emerald-300' },
-  { type: 'daily-wire', label: 'DAILY WIRE', shortLabel: 'Daily', description: 'Daily at 21:30 UTC', accentClassName: 'text-orange-300' },
-  { type: 'weekly-wire', label: 'WEEKLY WIRE', shortLabel: 'Weekly', description: 'Fridays at 21:45 UTC', accentClassName: 'text-purple-300' },
-  { type: 'forward-wire', label: 'FORWARD WIRE', shortLabel: 'Forward', description: 'Mondays at 11:15 UTC', accentClassName: 'text-rose-300' },
+  { type: 'standard', label: 'MAIN WIRE', shortLabel: 'Main', urlSlug: 'main', description: '120+ global sources', accentClassName: 'text-zinc-200' },
+  { type: 'editor-wire', label: 'EDITOR WIRE', shortLabel: 'Editor', urlSlug: 'editor', description: 'Hand-picked by the editor', accentClassName: 'text-cyan-300' },
+  { type: 'code-wire', label: 'CODE WIRE', shortLabel: 'Code', urlSlug: 'code', description: '400+ open source projects', accentClassName: 'text-emerald-300' },
+  { type: 'morning-wire', label: 'MORNING WIRE', shortLabel: 'Morning', urlSlug: 'morning', description: 'Tue–Fri at 12:30 UTC', accentClassName: 'text-amber-300' },
+  { type: 'daily-wire', label: 'DAILY WIRE', shortLabel: 'Daily', urlSlug: 'daily', description: 'Daily at 21:30 UTC', accentClassName: 'text-orange-300' },
+  { type: 'weekly-wire', label: 'WEEKLY WIRE', shortLabel: 'Weekly', urlSlug: 'weekly', description: 'Fridays at 21:45 UTC', accentClassName: 'text-purple-300' },
+  { type: 'forward-wire', label: 'FORWARD WIRE', shortLabel: 'Forward', urlSlug: 'forward', description: 'Mondays at 11:15 UTC', accentClassName: 'text-rose-300' },
 ];
 const POST_TYPE_FILTER_STORAGE_KEY = 'citadel-wire:visible-post-types';
+const POST_TYPE_FILTER_MIGRATED_MORNING_KEY = 'citadel-wire:visible-post-types-v2-morning';
+
+const POST_TYPE_BY_URL_ALIAS: Record<string, PostType> = {
+  main: 'standard',
+  standard: 'standard',
+  editor: 'editor-wire',
+  'editor-wire': 'editor-wire',
+  code: 'code-wire',
+  'code-wire': 'code-wire',
+  morning: 'morning-wire',
+  'morning-wire': 'morning-wire',
+  daily: 'daily-wire',
+  'daily-wire': 'daily-wire',
+  weekly: 'weekly-wire',
+  'weekly-wire': 'weekly-wire',
+  forward: 'forward-wire',
+  'forward-wire': 'forward-wire',
+};
+
+const POST_TYPE_TO_URL_SLUG: Record<PostType, string> = {
+  standard: 'main',
+  'live-wire': 'live',
+  'editor-wire': 'editor',
+  'code-wire': 'code',
+  'morning-wire': 'morning',
+  'daily-wire': 'daily',
+  'weekly-wire': 'weekly',
+  'forward-wire': 'forward',
+};
+
+function parsePostTypeParam(part: string): PostType | null {
+  return POST_TYPE_BY_URL_ALIAS[part.trim().toLowerCase()] ?? null;
+}
 
 function getDefaultVisiblePostTypes(): Set<PostType> {
   return new Set(POST_TYPE_FILTERS.map(({ type }) => type));
@@ -264,7 +299,27 @@ function getStoredVisiblePostTypes(): Set<PostType> {
         typeof type === 'string' && allowedTypes.has(type as PostType),
       );
 
-    return new Set(visibleTypes);
+    const nextSet = new Set(visibleTypes);
+
+    // One-time migration for returning visitors who had all 6 pre-Morning-Wire types enabled:
+    // automatically enable morning-wire so new Morning Wires aren't silently hidden.
+    if (!window.localStorage.getItem(POST_TYPE_FILTER_MIGRATED_MORNING_KEY)) {
+      const legacyDefaultTypes: PostType[] = [
+        'standard',
+        'editor-wire',
+        'code-wire',
+        'daily-wire',
+        'weekly-wire',
+        'forward-wire',
+      ];
+      if (legacyDefaultTypes.every((t) => nextSet.has(t))) {
+        nextSet.add('morning-wire');
+        saveStoredVisiblePostTypes(nextSet);
+      }
+      window.localStorage.setItem(POST_TYPE_FILTER_MIGRATED_MORNING_KEY, '1');
+    }
+
+    return nextSet;
   } catch {
     return getDefaultVisiblePostTypes();
   }
@@ -275,6 +330,7 @@ function saveStoredVisiblePostTypes(visiblePostTypes: Set<PostType>): void {
 
   try {
     window.localStorage.setItem(POST_TYPE_FILTER_STORAGE_KEY, JSON.stringify(Array.from(visiblePostTypes)));
+    window.localStorage.setItem(POST_TYPE_FILTER_MIGRATED_MORNING_KEY, '1');
   } catch {
     // Ignore storage failures; filters should still work for the current session.
   }
@@ -330,15 +386,14 @@ const Index = () => {
   } = useCitadelFeed();
   const { savedIds, savedCount, toggleSaved } = useSavedWires();
 
-  // Initialize filters from URL (?only=editor-wire, ?saved=1, ?q=...) with localStorage fallback
+  // Initialize filters from URL (?only=morning, ?only=editor-wire, ?saved=1, ?q=...) with localStorage fallback
   const [visiblePostTypes, setVisiblePostTypes] = useState<Set<PostType>>(() => {
     const onlyParam = searchParams.get('only');
     if (onlyParam) {
-      const allowed = getDefaultVisiblePostTypes();
       const requested = onlyParam
         .split(',')
-        .map((part) => part.trim())
-        .filter((part): part is PostType => allowed.has(part as PostType));
+        .map(parsePostTypeParam)
+        .filter((part): part is PostType => part !== null);
       if (requested.length > 0) return new Set(requested);
     }
     return getStoredVisiblePostTypes();
@@ -409,7 +464,11 @@ const Index = () => {
 
   const normalizedSearchQuery = useDeferredValue(searchQuery.trim().toLowerCase());
   const searchIndex = useMemo(
-    () => visiblePosts.map((post) => ({ post, type: getPostType(post), text: post.content.toLowerCase() })),
+    () => visiblePosts.map((post) => {
+      const type = getPostType(post);
+      const typeLabel = type === 'standard' ? 'main wire' : type.replace('-', ' ');
+      return { post, type, text: `${post.content}\n${typeLabel}`.toLowerCase() };
+    }),
     [visiblePosts],
   );
   const filteredEntries = useMemo(
@@ -432,7 +491,8 @@ const Index = () => {
     if (savedOnly) {
       next.set('saved', '1');
     } else if (!isAllPostTypesActive(visiblePostTypes) && visiblePostTypes.size > 0) {
-      next.set('only', Array.from(visiblePostTypes).join(','));
+      const slugs = Array.from(visiblePostTypes).map((type) => POST_TYPE_TO_URL_SLUG[type] ?? type);
+      next.set('only', slugs.join(','));
     }
     const nextStr = next.toString();
     const curStr = searchParams.toString();

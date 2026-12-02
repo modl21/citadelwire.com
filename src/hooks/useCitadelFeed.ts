@@ -27,7 +27,15 @@ export const CITADEL_RELAY_PAGE_SIZE = 500;
 /** Target number of wires auto-backfilled in the background and persisted in IndexedDB. */
 export const CITADEL_FEED_LIMIT = 2000;
 
-export type PostType = 'standard' | 'live-wire' | 'code-wire' | 'daily-wire' | 'weekly-wire' | 'forward-wire' | 'editor-wire';
+export type PostType =
+  | 'standard'
+  | 'live-wire'
+  | 'code-wire'
+  | 'morning-wire'
+  | 'daily-wire'
+  | 'weekly-wire'
+  | 'forward-wire'
+  | 'editor-wire';
 
 export function getPostType(event: NostrEvent): PostType {
   const tags = event.tags.map((tag) => tag[1]?.toLowerCase()).filter(Boolean);
@@ -44,6 +52,17 @@ export function getPostType(event: NostrEvent): PostType {
     contentStart.startsWith('editorwire')
   ) {
     return 'editor-wire';
+  }
+
+  if (
+    tags.includes('morning-wire') ||
+    tags.includes('morningwire') ||
+    firstLine.includes('morning wire') ||
+    firstLine.includes('morningwire') ||
+    contentStart.startsWith('morning wire') ||
+    contentStart.startsWith('morningwire')
+  ) {
+    return 'morning-wire';
   }
 
   if (

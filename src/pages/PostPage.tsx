@@ -36,6 +36,7 @@ const POST_TYPE_TEXT_STYLES: Record<PostType, string> = {
   'standard': 'text-amber-200',
   'live-wire': 'text-red-300',
   'code-wire': 'text-yellow-300',
+  'morning-wire': 'text-amber-300',
   'daily-wire': 'text-emerald-300',
   'weekly-wire': 'text-sky-300',
   'forward-wire': 'text-orange-300',

@@ -6,35 +6,54 @@ import { cn } from '@/lib/utils';
 const SCHEDULE_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 interface RecurringWireSlot {
-  type: 'DAILY WIRE' | 'WEEKLY WIRE' | 'FORWARD WIRE';
+  type: 'MORNING WIRE' | 'DAILY WIRE' | 'WEEKLY WIRE' | 'FORWARD WIRE';
   hour: number;
   minute: number;
-  weekday?: number; // UTC day of week, where Sunday is 0
+  /** UTC days of week (Sunday = 0, Monday = 1, ..., Saturday = 6). Omit for every day. */
+  weekdays?: number[];
+  scheduleLabel: string;
   accentClassName: string;
 }
 
 const RECURRING_WIRE_SLOTS: RecurringWireSlot[] = [
   {
+    type: 'MORNING WIRE',
+    weekdays: [2, 3, 4, 5], // Tue–Fri (skips Mondays for Forward Wire, and skips weekends)
+    hour: 12,
+    minute: 30,
+    scheduleLabel: 'Tue–Fri 12:30 UTC',
+    accentClassName: 'text-amber-300',
+  },
+  {
     type: 'DAILY WIRE',
     hour: 21,
     minute: 30,
+    scheduleLabel: 'Daily 21:30 UTC',
     accentClassName: 'text-orange-300',
   },
   {
     type: 'WEEKLY WIRE',
-    weekday: 5,
+    weekdays: [5], // Friday
     hour: 21,
     minute: 45,
+    scheduleLabel: 'Fri 21:45 UTC',
     accentClassName: 'text-purple-300',
   },
   {
     type: 'FORWARD WIRE',
-    weekday: 1,
+    weekdays: [1], // Monday
     hour: 11,
     minute: 15,
+    scheduleLabel: 'Mon 11:15 UTC',
     accentClassName: 'text-rose-300',
   },
 ];
+
+const HOUR_SPECIAL_NOTES: Record<number, string> = {
+  11: 'Forward Wire (Mon 11:15 UTC)',
+  12: 'Morning Wire (Tue–Fri 12:30 UTC)',
+  21: 'Daily Wire (21:30 UTC) · Weekly Wire (Fri 21:45 UTC)',
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -53,13 +72,19 @@ function getNextRecurringTimestamp(slot: RecurringWireSlot, nowMs: number): numb
   const todayStartMs = startOfUtcDay(now);
   const todaySlotMs = todayStartMs + slot.hour * 60 * 60 * 1000 + slot.minute * 60 * 1000;
 
-  if (slot.weekday === undefined) {
+  if (!slot.weekdays || slot.weekdays.length === 0) {
     return todaySlotMs > nowMs ? todaySlotMs : todaySlotMs + DAY_MS;
   }
 
-  const dayDifference = (slot.weekday - now.getUTCDay() + 7) % 7;
-  const nextSlotMs = todaySlotMs + dayDifference * DAY_MS;
-  return nextSlotMs > nowMs ? nextSlotMs : nextSlotMs + WEEK_MS;
+  const todayDow = now.getUTCDay();
+  for (let offset = 0; offset <= 7; offset++) {
+    const candidateDow = (todayDow + offset) % 7;
+    if (!slot.weekdays.includes(candidateDow)) continue;
+    const candidateMs = todaySlotMs + offset * DAY_MS;
+    if (candidateMs > nowMs) return candidateMs;
+  }
+
+  return todaySlotMs + WEEK_MS;
 }
 
 function formatCountdown(targetMs: number, nowMs: number): string {
@@ -149,11 +174,13 @@ const ScheduleHourPills = memo(function ScheduleHourPills({ currentHour }: { cur
         const isCurrent = hour === currentHour;
         const isPast = hour < currentHour;
 
+        const specialNote = HOUR_SPECIAL_NOTES[hour];
+
         return (
           <span
             key={hour}
             ref={isCurrent ? currentHourRef : undefined}
-            title={`${pad(hour)}:00 UTC`}
+            title={specialNote ? `${pad(hour)}:00 UTC · ${specialNote}` : `${pad(hour)}:00 UTC`}
             className={cn(
               'shrink-0 rounded px-1 py-0.5 text-[10px] font-mono font-semibold transition-all duration-500',
               isNext && 'bg-sky-500/20 text-sky-400 ring-1 ring-sky-500/40',
@@ -184,7 +211,7 @@ const UtcClock = memo(function UtcClock({ nowMs }: { nowMs: number }) {
 
 const RecurringWireCountdowns = memo(function RecurringWireCountdowns({ nowMs }: { nowMs: number }) {
   return (
-    <div className="flex items-center gap-1 overflow-x-auto scrollbar-none sm:gap-1.5">
+    <div className="flex items-center gap-2 overflow-x-auto scrollbar-none sm:gap-2.5">
       {RECURRING_WIRE_SLOTS.map((slot) => {
         const nextTimestampMs = getNextRecurringTimestamp(slot, nowMs);
         return (
@@ -194,7 +221,7 @@ const RecurringWireCountdowns = memo(function RecurringWireCountdowns({ nowMs }:
               'inline-flex shrink-0 items-center gap-0.5 text-[8px] font-bold uppercase leading-none tracking-tight sm:gap-1 sm:text-[10px] sm:tracking-wide',
               slot.accentClassName,
             )}
-            title={`${slot.type} · ${new Date(nextTimestampMs).toUTCString()}`}
+            title={`${slot.type} · ${slot.scheduleLabel} · Next: ${new Date(nextTimestampMs).toUTCString()}`}
           >
             <span>{slot.type}</span>
             <span className="tabular-nums font-semibold normal-case text-current/85">

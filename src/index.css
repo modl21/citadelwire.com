@@ -262,6 +262,47 @@ body {
 .note-content h3:not(:first-child) {
   margin-top: 0.8em;
 }
+.note-content h3 + h3 {
+  margin-top: -0.3em;
+  font-size: 0.88em;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+/* Standalone wire section headings (TODAY, ON DECK, THE DAY, THE WEEK, WEEK IN MARKETS, OUTLOOK, CALENDAR, WATCHLIST, NEWS, SOFTWARE, FORWARD) */
+.note-content .wire-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  font-size: 0.72em;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: hsl(var(--foreground) / 0.72);
+  margin-top: 1.25em;
+  margin-bottom: 0.55em;
+  line-height: 1.3;
+}
+.note-content .wire-section-heading::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: hsl(var(--border) / 0.6);
+}
+.note-content h3 + .wire-section-heading {
+  margin-top: 0.95em;
+}
+.note-content .wire-section-heading + p,
+.note-content .wire-section-heading + ul,
+.note-content .wire-section-heading + ol {
+  margin-top: 0.25em;
+}
+.light .note-content .wire-section-heading {
+  color: hsl(var(--foreground) / 0.72);
+}
+.light .note-content .wire-section-heading::after {
+  background: hsl(var(--border) / 0.85);
+}
 
 .note-content .more-info-link {
   display: inline-flex;
@@ -376,6 +417,9 @@ body {
   padding-left: 1.25em;
   list-style-type: disc;
 }
+.note-content ul + ul {
+  margin-top: 0.25em;
+}
 .note-content ul li {
   margin-top: 0.2em;
   margin-bottom: 0.2em;
@@ -384,6 +428,27 @@ body {
 }
 .note-content ul li::marker {
   color: hsl(var(--muted-foreground) / 0.5);
+}
+
+/* Labeled bullet items ("- <Label>: <body text>" in ON DECK, WEEK IN MARKETS, SOFTWARE, CALENDAR, WATCHLIST) */
+.note-content ul li.labeled-bullet {
+  font-weight: 400;
+  color: hsl(var(--foreground) / 0.88);
+  margin-top: 0.35em;
+  margin-bottom: 0.35em;
+}
+.note-content ul li.labeled-bullet::marker {
+  color: hsl(var(--muted-foreground) / 0.6);
+}
+.note-content .bullet-label {
+  font-weight: 700;
+  color: hsl(var(--foreground));
+}
+.light .note-content ul li.labeled-bullet {
+  color: hsl(var(--foreground) / 0.88);
+}
+.light .note-content .bullet-label {
+  color: hsl(var(--foreground));
 }
 
 /* Nested sub-items (from -- lines) */
