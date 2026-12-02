@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
-import { Ban, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { ArrowLeft, Ban, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card, CardContent } from '@/components/ui/card';
 import { TickerBar } from '@/components/TickerBar';
-import { DonateButton, DonateContent } from '@/components/DonateButton';
+import { DonateContent } from '@/components/DonateButton';
 import { useAuthor } from '@/hooks/useAuthor';
 import { CITADEL_PUBKEY } from '@/hooks/useCitadelFeed';
 
@@ -25,7 +25,13 @@ function DonateHeader() {
             </Avatar>
             <span className="hidden xs:inline sm:inline">CITADEL WIRE</span>
           </Link>
-          <DonateButton />
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/30 px-3.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Wire
+          </Link>
         </div>
         <div className="min-w-0 overflow-x-auto pb-0.5 scrollbar-none">
           <TickerBar live={false} />
@@ -76,7 +82,7 @@ export default function DonatePage() {
         {/* Donation flow — identical to the homepage dialog */}
         <Card className="border-border/60 bg-card/70 shadow-xl shadow-amber-500/5">
           <CardContent className="p-5 sm:p-6">
-            <DonateContent onClose={() => {}} />
+            <DonateContent isPage />
           </CardContent>
         </Card>
 

@@ -1,5 +1,17 @@
 import { memo, useState, useEffect, useCallback, useRef } from 'react';
-import { Zap, Copy, Check, ExternalLink, Loader2, ArrowRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  Zap,
+  Copy,
+  Check,
+  ExternalLink,
+  Loader2,
+  ArrowRight,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  ArrowLeft,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useToast } from '@/hooks/useToast';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useMarketData } from '@/hooks/useMarketData';
 
 const LIGHTNING_ADDRESS = 'odellxyz@lexe.app';
 const BITCOIN_ONCHAIN_URL = 'https://pay.zaprite.com/pl_nrklzif3Yc';
@@ -61,6 +74,8 @@ function MoneroIcon({ className }: { className?: string }) {
 }
 const PAYMENT_POLL_INTERVAL_MS = 3000;
 const PAYMENT_POLL_MAX_DURATION_MS = 10 * 60 * 1000; // stop polling after 10 minutes
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const DEFAULT_BOLT11_EXPIRY_SECONDS = 3600;
 
 const presetAmounts = [2000, 4000, 21000, 42000, 100000];
 
@@ -74,6 +89,84 @@ interface LnurlPayEndpoint {
 interface LightningInvoice {
   pr: string;
   verify?: string;
+}
+
+function formatUsdFromSats(sats: number, btcPrice: number | null | undefined, compact = false): string | null {
+  if (!btcPrice || !Number.isFinite(sats) || sats <= 0) return null;
+  const usd = (sats / 100_000_000) * btcPrice;
+  if (!Number.isFinite(usd) || usd <= 0) return null;
+
+  if (compact) {
+    if (usd < 0.01) return '<$0.01';
+    if (usd < 1) return `~$${usd.toFixed(2)}`;
+    return `~$${Math.round(usd).toLocaleString('en-US')}`;
+  }
+
+  if (usd < 0.01) return '<$0.01';
+  if (usd < 1000) {
+    return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `$${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+}
+
+function parseBolt11ExpiryMs(paymentRequest: string): number | null {
+  try {
+    const pr = paymentRequest.trim().toLowerCase().replace(/^lightning:/, '');
+    const sepIndex = pr.lastIndexOf('1');
+    if (sepIndex <= 0) return null;
+
+    // Exclude 104-char signature + 6-char Bech32 checksum from the data part
+    const dataPart = pr.slice(sepIndex + 1, pr.length - 110);
+    if (dataPart.length < 7) return null;
+
+    const words: number[] = [];
+    for (let i = 0; i < dataPart.length; i++) {
+      const value = BECH32_CHARSET.indexOf(dataPart[i]);
+      if (value === -1) return null;
+      words.push(value);
+    }
+
+    // First 7 5-bit words encode the 35-bit Unix timestamp (seconds)
+    let timestamp = 0;
+    for (let i = 0; i < 7; i++) {
+      timestamp = timestamp * 32 + words[i];
+    }
+    if (timestamp <= 0) return null;
+
+    let expirySeconds = DEFAULT_BOLT11_EXPIRY_SECONDS;
+    let cursor = 7;
+    while (cursor + 3 <= words.length) {
+      const tagType = words[cursor];
+      const dataLength = words[cursor + 1] * 32 + words[cursor + 2];
+      cursor += 3;
+      if (cursor + dataLength > words.length) break;
+
+      // Tag 6 ('x') is expiry duration in seconds
+      if (tagType === 6) {
+        let parsedExpiry = 0;
+        for (let i = 0; i < dataLength; i++) {
+          parsedExpiry = parsedExpiry * 32 + words[cursor + i];
+        }
+        if (parsedExpiry > 0) {
+          expirySeconds = parsedExpiry;
+        }
+        break;
+      }
+
+      cursor += dataLength;
+    }
+
+    return (timestamp + expirySeconds) * 1000;
+  } catch {
+    return null;
+  }
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safeSeconds / 60);
+  const secs = safeSeconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 async function resolveLnurlEndpoint(): Promise<LnurlPayEndpoint> {
@@ -116,10 +209,15 @@ async function fetchInvoice(amountSats: number, comment?: string): Promise<Light
 
 export const DonateContent = memo(function DonateContent({
   onClose,
+  isPage = false,
 }: {
-  onClose: () => void;
+  onClose?: () => void;
+  isPage?: boolean;
 }) {
   const { toast } = useToast();
+  const { data: marketData } = useMarketData(false);
+  const btcPrice = marketData?.btcPrice ?? null;
+
   const [amount, setAmount] = useState<number | string>(21000);
   const [memo, setMemo] = useState('');
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -130,10 +228,44 @@ export const DonateContent = memo(function DonateContent({
   const [moneroQrCodeUrl, setMoneroQrCodeUrl] = useState('');
   const [moneroCopied, setMoneroCopied] = useState(false);
   const [donationCompleted, setDonationCompleted] = useState(false);
+  const [completedAmount, setCompletedAmount] = useState<number | null>(null);
   const [paymentVerifyUrl, setPaymentVerifyUrl] = useState<string | null>(null);
   const [paymentDetected, setPaymentDetected] = useState(false);
+  const [invoiceExpiresAt, setInvoiceExpiresAt] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
+
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pollStartRef = useRef<number>(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const moneroCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const parsedAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
+  const validAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const isInvoiceExpired = Boolean(invoice && invoiceExpiresAt !== null && remainingSeconds <= 0);
+
+  const resetInvoiceState = useCallback(() => {
+    setInvoice(null);
+    setPaymentVerifyUrl(null);
+    setQrCodeUrl('');
+    setPaymentDetected(false);
+    setInvoiceExpiresAt(null);
+    setRemainingSeconds(0);
+    setCopied(false);
+  }, []);
+
+  const resetAll = useCallback(() => {
+    resetInvoiceState();
+    setShowMonero(false);
+    setMoneroCopied(false);
+    setDonationCompleted(false);
+    setCompletedAmount(null);
+  }, [resetInvoiceState]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (moneroCopyTimerRef.current) clearTimeout(moneroCopyTimerRef.current);
+    };
+  }, []);
 
   const handleGetInvoice = useCallback(async () => {
     const finalAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
@@ -143,61 +275,103 @@ export const DonateContent = memo(function DonateContent({
     }
 
     setIsLoading(true);
+    setPaymentDetected(false);
+    setCopied(false);
     try {
-      // Try WebLN first
+      // Fetch invoice once and reuse it if WebLN fails or is rejected
+      const fetchedInvoice = await fetchInvoice(finalAmount, memo);
+
       if (typeof window !== 'undefined' && window.webln) {
         try {
           const webln = window.webln;
           await webln.enable();
-          const invoice = await fetchInvoice(finalAmount, memo);
-          await webln.sendPayment(invoice.pr);
-          toast({ title: 'Donation sent!', description: `You sent ${finalAmount} sats. Thank you!` });
-          onClose();
+          await webln.sendPayment(fetchedInvoice.pr);
+          setCompletedAmount(finalAmount);
+          setDonationCompleted(true);
+          toast({
+            title: 'Donation sent!',
+            description: `You sent ${finalAmount.toLocaleString()} sats. Thank you!`,
+          });
           return;
         } catch {
-          // WebLN failed or was rejected, fall through to QR
+          // WebLN failed or was rejected, fall through to QR using the fetched invoice
         }
       }
-      const invoice = await fetchInvoice(finalAmount, memo);
-      setInvoice(invoice.pr);
-      setPaymentVerifyUrl(invoice.verify ?? null);
+
+      const now = Date.now();
+      const parsedExpiryMs = parseBolt11ExpiryMs(fetchedInvoice.pr);
+      const effectiveExpiryMs =
+        parsedExpiryMs && parsedExpiryMs > now
+          ? Math.min(parsedExpiryMs, now + PAYMENT_POLL_MAX_DURATION_MS)
+          : now + PAYMENT_POLL_MAX_DURATION_MS;
+
+      setInvoice(fetchedInvoice.pr);
+      setPaymentVerifyUrl(fetchedInvoice.verify ?? null);
+      setInvoiceExpiresAt(effectiveExpiryMs);
+      setRemainingSeconds(Math.max(1, Math.ceil((effectiveExpiryMs - now) / 1000)));
     } catch (err) {
       toast({ title: 'Error', description: (err as Error).message, variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
-  }, [amount, memo, toast, onClose]);
+  }, [amount, memo, toast]);
 
-  const handleCopy = async () => {
-    if (!invoice) return;
-    await navigator.clipboard.writeText(invoice);
-    setCopied(true);
-    toast({ title: 'Copied!', description: 'Invoice copied to clipboard' });
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const handleCopy = useCallback(async () => {
+    if (!invoice || isInvoiceExpired) return;
+    try {
+      await navigator.clipboard.writeText(invoice);
+      setCopied(true);
+      toast({ title: 'Copied!', description: 'Invoice copied to clipboard' });
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast({ title: 'Could not copy', description: 'Select the invoice field to copy manually.', variant: 'destructive' });
+    }
+  }, [invoice, isInvoiceExpired, toast]);
 
-  const handlePaid = async () => {
+  const handlePaid = useCallback(() => {
     if (!invoice) return;
-    toast({ title: 'Thank you!', description: `Your support means everything.` });
+    setCompletedAmount(validAmount || null);
     setDonationCompleted(true);
-    setTimeout(() => window.location.reload(), 2000);
-  };
+    toast({ title: 'Thank you!', description: 'Your support means everything.' });
+  }, [invoice, validAmount, toast]);
 
   const handleMoneroDonate = () => {
     setShowMonero(true);
     setMoneroCopied(false);
   };
 
-  const handleCopyMonero = async () => {
-    await navigator.clipboard.writeText(MONERO_ADDRESS);
-    setMoneroCopied(true);
-    toast({ title: 'Copied!', description: 'Monero address copied to clipboard' });
-    setTimeout(() => setMoneroCopied(false), 2000);
-  };
+  const handleCopyMonero = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(MONERO_ADDRESS);
+      setMoneroCopied(true);
+      toast({ title: 'Copied!', description: 'Monero address copied to clipboard' });
+      if (moneroCopyTimerRef.current) clearTimeout(moneroCopyTimerRef.current);
+      moneroCopyTimerRef.current = setTimeout(() => setMoneroCopied(false), 1800);
+    } catch {
+      toast({ title: 'Could not copy', description: 'Select the address field to copy manually.', variant: 'destructive' });
+    }
+  }, [toast]);
 
-  // Poll the provider's LNURL-verify endpoint for payment confirmation
+  // Live 1-second invoice expiry countdown
   useEffect(() => {
-    if (!invoice) {
+    if (!invoice || !invoiceExpiresAt || donationCompleted) {
+      return;
+    }
+
+    const updateRemaining = () => {
+      const secs = Math.max(0, Math.ceil((invoiceExpiresAt - Date.now()) / 1000));
+      setRemainingSeconds(secs);
+    };
+
+    updateRemaining();
+    const timer = setInterval(updateRemaining, 1000);
+    return () => clearInterval(timer);
+  }, [invoice, invoiceExpiresAt, donationCompleted]);
+
+  // Poll the provider's LNURL-verify endpoint until confirmed or expired
+  useEffect(() => {
+    if (!invoice || !paymentVerifyUrl || donationCompleted || isInvoiceExpired) {
       if (pollTimerRef.current) {
         clearInterval(pollTimerRef.current);
         pollTimerRef.current = null;
@@ -205,19 +379,14 @@ export const DonateContent = memo(function DonateContent({
       return;
     }
 
-    pollStartRef.current = Date.now();
-
     const checkForPaymentConfirmation = async () => {
-      // Stop polling after max duration
-      if (Date.now() - pollStartRef.current > PAYMENT_POLL_MAX_DURATION_MS) {
+      if (invoiceExpiresAt && Date.now() >= invoiceExpiresAt) {
         if (pollTimerRef.current) {
           clearInterval(pollTimerRef.current);
           pollTimerRef.current = null;
         }
         return;
       }
-
-      if (!paymentVerifyUrl) return;
 
       try {
         const res = await fetch(paymentVerifyUrl, { cache: 'no-store' });
@@ -228,8 +397,8 @@ export const DonateContent = memo(function DonateContent({
             typeof data === 'object' &&
             (
               (data as { settled?: boolean }).settled === true ||
-              (data as { status?: string }).status === 'OK' &&
-              Boolean((data as { preimage?: string }).preimage)
+              ((data as { status?: string }).status === 'OK' &&
+                Boolean((data as { preimage?: string }).preimage))
             ),
           );
 
@@ -246,7 +415,6 @@ export const DonateContent = memo(function DonateContent({
       }
     };
 
-    // Initial check after a short delay
     const initialTimeout = setTimeout(checkForPaymentConfirmation, 2000);
     pollTimerRef.current = setInterval(checkForPaymentConfirmation, PAYMENT_POLL_INTERVAL_MS);
 
@@ -257,21 +425,17 @@ export const DonateContent = memo(function DonateContent({
         pollTimerRef.current = null;
       }
     };
-  }, [invoice, paymentVerifyUrl]);
+  }, [invoice, paymentVerifyUrl, invoiceExpiresAt, donationCompleted, isInvoiceExpired]);
 
-  // Auto-confirm when payment confirmation is detected
+  // Auto-confirm when payment confirmation is detected (no page reload!)
   useEffect(() => {
     if (!paymentDetected || donationCompleted) return;
+    if (!invoice) return;
 
-    const confirm = async () => {
-      if (!invoice) return;
-      toast({ title: 'Payment confirmed!', description: 'Payment confirmed. Thank you!' });
-      setDonationCompleted(true);
-      setTimeout(() => window.location.reload(), 2000);
-    };
-
-    void confirm();
-  }, [paymentDetected, donationCompleted, invoice, toast]);
+    setCompletedAmount(validAmount || null);
+    setDonationCompleted(true);
+    toast({ title: 'Payment confirmed!', description: 'Thank you for supporting CITADEL WIRE!' });
+  }, [paymentDetected, donationCompleted, invoice, validAmount, toast]);
 
   // Generate QR code when invoice changes
   useEffect(() => {
@@ -312,10 +476,61 @@ export const DonateContent = memo(function DonateContent({
   }, [showMonero, toast]);
 
   if (donationCompleted) {
+    const completedUsd = completedAmount ? formatUsdFromSats(completedAmount, btcPrice) : null;
     return (
-      <div className="py-8 px-1 text-center space-y-3">
-        <div className="text-4xl">🧡</div>
-        <p className="text-sm text-muted-foreground">Thank you for supporting CITADEL WIRE!</p>
+      <div className="py-6 px-1 text-center space-y-5">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 ring-1 ring-emerald-500/35">
+          <CheckCircle2 className="h-7 w-7 text-emerald-400" />
+        </div>
+
+        <div className="space-y-1.5">
+          <h3 className="text-lg font-bold tracking-tight">Thank you for your support!</h3>
+          {completedAmount ? (
+            <p className="text-sm font-semibold text-amber-400 tabular-nums">
+              {completedAmount.toLocaleString()} sats
+              {completedUsd && (
+                <span className="text-muted-foreground font-normal ml-1.5">
+                  (≈ {completedUsd})
+                </span>
+              )}
+            </p>
+          ) : null}
+          <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
+            Readers like you keep CITADEL WIRE independent, ad-free, and running 24/7.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2 pt-1">
+          {isPage ? (
+            <Button className="w-full" asChild>
+              <Link to="/">
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Back to CITADEL WIRE
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              className="w-full"
+              onClick={() => {
+                resetAll();
+                onClose?.();
+              }}
+            >
+              Done
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full text-xs text-muted-foreground hover:text-foreground"
+            onClick={resetAll}
+          >
+            Donate again
+          </Button>
+        </div>
       </div>
     );
   }
@@ -328,14 +543,34 @@ export const DonateContent = memo(function DonateContent({
           <span className="text-muted-foreground ml-1.5 text-sm">Monero</span>
         </div>
 
-        <div className="flex justify-center">
-          <div className="bg-white rounded-xl p-2.5 shadow-sm">
+        <div className="flex flex-col items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyMonero}
+            aria-label="Copy Monero address"
+            className="group relative block bg-white rounded-xl p-2.5 shadow-sm transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
             {moneroQrCodeUrl ? (
-              <img src={moneroQrCodeUrl} alt="Monero QR" className="w-52 h-52 sm:w-56 sm:h-56" />
+              <img
+                src={moneroQrCodeUrl}
+                alt="Monero QR"
+                className="w-52 h-52 sm:w-56 sm:h-56 transition-opacity group-hover:opacity-95"
+              />
             ) : (
               <div className="w-52 h-52 sm:w-56 sm:h-56 bg-muted animate-pulse rounded" />
             )}
-          </div>
+            {moneroCopied && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-zinc-950/80 text-white backdrop-blur-[2px]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/20 ring-1 ring-emerald-400/50 mb-1.5">
+                  <Check className="h-6 w-6 text-emerald-400" />
+                </div>
+                <span className="text-xs font-semibold tracking-wide">Copied!</span>
+              </div>
+            )}
+          </button>
+          <span className="text-[11px] text-muted-foreground/55">
+            Tap QR code to copy
+          </span>
         </div>
 
         <div className="flex gap-2">
@@ -345,21 +580,20 @@ export const DonateContent = memo(function DonateContent({
             className="font-mono text-[11px] flex-1 min-w-0"
             onClick={(e) => e.currentTarget.select()}
           />
-          <Button variant="outline" size="icon" onClick={handleCopyMonero} className="shrink-0">
+          <Button variant="outline" size="icon" onClick={handleCopyMonero} className="shrink-0" aria-label="Copy Monero address">
             {moneroCopied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
           </Button>
         </div>
 
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={() => window.open(`monero:${MONERO_ADDRESS}`, '_blank', 'noopener,noreferrer')}
-        >
-          <ExternalLink className="h-4 w-4 mr-2" />
-          Open in Wallet
+        <Button variant="outline" className="w-full" asChild>
+          <a href={`monero:${MONERO_ADDRESS}`}>
+            <ExternalLink className="h-4 w-4 mr-2" />
+            Open in Wallet
+          </a>
         </Button>
 
         <button
+          type="button"
           onClick={() => setShowMonero(false)}
           className="text-xs text-muted-foreground/50 hover:text-muted-foreground w-full text-center transition-colors"
         >
@@ -370,61 +604,157 @@ export const DonateContent = memo(function DonateContent({
   }
 
   if (invoice) {
-    const displayAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
+    const invoiceUsd = formatUsdFromSats(validAmount, btcPrice);
+    const isExpiringSoon = !isInvoiceExpired && remainingSeconds > 0 && remainingSeconds <= 60;
+
     return (
       <div className="space-y-4 px-1">
         <div className="text-center">
-          <span className="text-2xl font-bold">{displayAmount.toLocaleString()}</span>
-          <span className="text-muted-foreground ml-1.5 text-sm">sats</span>
+          <div className="flex items-baseline justify-center gap-1.5">
+            <span className="text-2xl font-bold tabular-nums">{validAmount.toLocaleString()}</span>
+            <span className="text-muted-foreground text-sm">sats</span>
+          </div>
+          {invoiceUsd && (
+            <p className="text-xs text-amber-400/90 font-medium tabular-nums mt-0.5">
+              ≈ {invoiceUsd} USD
+            </p>
+          )}
         </div>
 
-        <div className="flex justify-center">
-          <div className="bg-white rounded-xl p-2.5 shadow-sm">
-            {qrCodeUrl ? (
-              <img src={qrCodeUrl} alt="Lightning QR" className="w-52 h-52 sm:w-56 sm:h-56" />
-            ) : (
-              <div className="w-52 h-52 sm:w-56 sm:h-56 bg-muted animate-pulse rounded" />
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={handleCopy}
+              disabled={isInvoiceExpired}
+              aria-label="Copy Lightning invoice"
+              className="group relative block bg-white rounded-xl p-2.5 shadow-sm transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-default disabled:active:scale-100"
+            >
+              {qrCodeUrl ? (
+                <img
+                  src={qrCodeUrl}
+                  alt="Lightning QR"
+                  className={`w-52 h-52 sm:w-56 sm:h-56 transition-opacity ${isInvoiceExpired ? 'opacity-15 blur-[2px]' : 'group-hover:opacity-95'}`}
+                />
+              ) : (
+                <div className="w-52 h-52 sm:w-56 sm:h-56 bg-muted animate-pulse rounded" />
+              )}
+
+              {copied && !isInvoiceExpired && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-zinc-950/80 text-white backdrop-blur-[2px]">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/20 ring-1 ring-emerald-400/50 mb-1.5">
+                    <Check className="h-6 w-6 text-emerald-400" />
+                  </div>
+                  <span className="text-xs font-semibold tracking-wide">Copied!</span>
+                </div>
+              )}
+            </button>
+
+            {isInvoiceExpired && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-background/90 backdrop-blur-sm p-4 text-center">
+                <Clock className="h-6 w-6 text-amber-400 mb-2" />
+                <p className="text-sm font-semibold text-foreground">Invoice expired</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 mb-3">
+                  Generate a fresh invoice to continue.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleGetInvoice}
+                  disabled={isLoading}
+                  className="gap-1.5"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                  {isLoading ? 'Refreshing...' : 'Refresh invoice'}
+                </Button>
+              </div>
             )}
           </div>
+
+          {!isInvoiceExpired && (
+            <span className="text-[11px] text-muted-foreground/55">
+              Tap QR code to copy
+            </span>
+          )}
         </div>
 
-        <div className="flex gap-2">
-          <Input
-            value={invoice}
-            readOnly
-            className="font-mono text-[11px] flex-1 min-w-0"
-            onClick={(e) => e.currentTarget.select()}
-          />
-          <Button variant="outline" size="icon" onClick={handleCopy} className="shrink-0">
-            {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+        {isInvoiceExpired ? (
+          <Button
+            type="button"
+            className="w-full"
+            onClick={handleGetInvoice}
+            disabled={isLoading}
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+            {isLoading ? 'Refreshing invoice...' : 'Refresh invoice'}
           </Button>
-        </div>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <Input
+                value={invoice}
+                readOnly
+                className="font-mono text-[11px] flex-1 min-w-0"
+                onClick={(e) => e.currentTarget.select()}
+              />
+              <Button variant="outline" size="icon" onClick={handleCopy} className="shrink-0" aria-label="Copy Lightning invoice">
+                {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+              </Button>
+            </div>
 
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={() => window.open(`lightning:${invoice}`, '_blank')}
-        >
-          <ExternalLink className="h-4 w-4 mr-2" />
-          Open in Wallet
-        </Button>
+            <Button variant="outline" className="w-full" asChild>
+              <a href={`lightning:${invoice}`}>
+                <ExternalLink className="h-4 w-4 mr-2" />
+                Open in Wallet
+              </a>
+            </Button>
 
-        <div className="flex items-center justify-center gap-2 py-1.5 text-xs text-muted-foreground/60">
-          <Loader2 className="h-3 w-3 animate-spin" />
-          <span>Waiting for payment confirmation...</span>
-        </div>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border/40 bg-muted/20 px-3 py-2 text-[11px]">
+              <div className="flex items-center gap-1.5 text-muted-foreground/80 min-w-0">
+                {paymentVerifyUrl ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin shrink-0 text-amber-400" />
+                    <span className="truncate">Waiting for payment...</span>
+                  </>
+                ) : (
+                  <>
+                    <Clock className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+                    <span className="truncate">Ready to pay</span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`tabular-nums font-medium ${isExpiringSoon ? 'text-amber-400' : 'text-muted-foreground/70'}`}>
+                  {formatCountdown(remainingSeconds)}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleGetInvoice}
+                  disabled={isLoading}
+                  title="Generate a fresh invoice"
+                  aria-label="Refresh invoice"
+                  className="inline-flex items-center gap-1 text-muted-foreground/60 hover:text-foreground transition-colors disabled:opacity-40"
+                >
+                  <RefreshCw className={`h-3 w-3 ${isLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full text-xs text-muted-foreground/60 hover:text-foreground"
-          onClick={handlePaid}
-        >
-          Confirm manually
-        </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full text-xs text-muted-foreground/60 hover:text-foreground"
+              onClick={handlePaid}
+            >
+              Confirm manually
+            </Button>
+          </>
+        )}
 
         <button
-          onClick={() => { setInvoice(null); setPaymentVerifyUrl(null); setQrCodeUrl(''); setPaymentDetected(false); }}
+          type="button"
+          onClick={resetInvoiceState}
           className="text-xs text-muted-foreground/50 hover:text-muted-foreground w-full text-center transition-colors"
         >
           Change amount
@@ -432,6 +762,8 @@ export const DonateContent = memo(function DonateContent({
       </div>
     );
   }
+
+  const customUsd = formatUsdFromSats(validAmount, btcPrice);
 
   return (
     <div className="space-y-4 px-1">
@@ -441,22 +773,46 @@ export const DonateContent = memo(function DonateContent({
         onValueChange={(v) => { if (v) setAmount(parseInt(v, 10)); }}
         className="grid grid-cols-5 gap-1.5"
       >
-        {presetAmounts.map((a) => (
-          <ToggleGroupItem key={a} value={String(a)} className="text-xs font-semibold tabular-nums py-2.5">
-            {a >= 1000 ? `${a / 1000}k` : a}
-          </ToggleGroupItem>
-        ))}
+        {presetAmounts.map((a) => {
+          const presetUsd = formatUsdFromSats(a, btcPrice, true);
+          return (
+            <ToggleGroupItem
+              key={a}
+              value={String(a)}
+              className="h-auto flex-col gap-0.5 px-1 py-2 text-xs font-semibold tabular-nums leading-tight"
+            >
+              <span>{a >= 1000 ? `${a / 1000}k` : a}</span>
+              {presetUsd && (
+                <span className="text-[10px] font-normal text-muted-foreground/70">
+                  {presetUsd}
+                </span>
+              )}
+            </ToggleGroupItem>
+          );
+        })}
       </ToggleGroup>
 
       <div className="relative">
         <Input
-          type="number"
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
           placeholder="Custom amount"
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          className="pr-12"
+          onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
+          className="pr-36 tabular-nums"
         />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/50">sats</span>
+        <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground/50">sats</span>
+          {customUsd && (
+            <>
+              <span className="text-muted-foreground/30">·</span>
+              <span className="text-amber-400/90 font-medium tabular-nums">
+                ≈ {customUsd}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       <Input
