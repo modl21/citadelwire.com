@@ -13,6 +13,29 @@ interface ErrorBoundaryProps {
 
 
 
+const CHUNK_LOAD_ERROR_RE =
+  /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Loading chunk|ChunkLoadError|Unable to preload CSS|Expected a JavaScript|MIME type/i;
+
+function isChunkLoadError(error: Error | null): boolean {
+  if (!error) return false;
+  return CHUNK_LOAD_ERROR_RE.test(error.message ?? '') || CHUNK_LOAD_ERROR_RE.test(error.name ?? '');
+}
+
+function reloadBypassingCache(): void {
+  if (typeof window === 'undefined') return;
+  if (window.__CITADEL_RECOVER_BOOT__) {
+    window.__CITADEL_RECOVER_BOOT__('error-boundary-manual', true);
+    return;
+  }
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_cb', String(Date.now()));
+    window.location.replace(url.toString());
+  } catch {
+    window.location.reload();
+  }
+}
+
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
@@ -32,6 +55,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
+
+    if (isChunkLoadError(error) && typeof window !== 'undefined') {
+      window.__CITADEL_RECOVER_BOOT__?.('error-boundary-chunk', false);
+    }
 
     this.setState({
       error,
@@ -97,7 +124,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 Try again
               </button>
               <button
-                onClick={() => window.location.reload()}
+                onClick={reloadBypassingCache}
                 className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors"
               >
                 Reload page

@@ -1,12 +1,32 @@
-import { lazy } from 'react';
+import { lazy, type ComponentType } from 'react';
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ScrollToTop } from "./components/ScrollToTop";
+import Index from "./pages/Index";
 
-const Index = lazy(() => import("./pages/Index"));
-const PostPage = lazy(() => import("./pages/PostPage"));
-const DonatePage = lazy(() => import("./pages/DonatePage"));
-const NIP19Page = lazy(() => import("./pages/NIP19Page").then((module) => ({ default: module.NIP19Page })));
-const NotFound = lazy(() => import("./pages/NotFound"));
+/**
+ * Wrap React.lazy for secondary routes so a stale-deploy chunk 404 triggers
+ * a one-time cache-busted reload via /boot-guard.js instead of a blank screen.
+ */
+function lazyWithRetry<T extends ComponentType<Record<string, never>>>(
+  importer: () => Promise<{ default: T }>,
+) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (error) {
+      if (typeof window !== 'undefined' && window.__CITADEL_RECOVER_BOOT__?.('lazy-route-chunk', false)) {
+        // Reload initiated — keep Suspense pending briefly while browser navigates.
+        return new Promise<{ default: T }>(() => {});
+      }
+      throw error;
+    }
+  });
+}
+
+const PostPage = lazyWithRetry(() => import("./pages/PostPage"));
+const DonatePage = lazyWithRetry(() => import("./pages/DonatePage"));
+const NIP19Page = lazyWithRetry(() => import("./pages/NIP19Page").then((module) => ({ default: module.NIP19Page })));
+const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 
 export function AppRouter() {
   return (

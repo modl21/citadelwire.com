@@ -44,6 +44,17 @@ const defaultConfig: AppConfig = {
   },
 };
 
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-muted-foreground/60">
+        <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+        <span>CITADEL WIRE</span>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   return (
     <UnheadProvider head={head}>
@@ -55,7 +66,7 @@ export function App() {
               <NWCProvider>
                 <TooltipProvider>
                   <Toaster />
-                  <Suspense fallback={null}>
+                  <Suspense fallback={<RouteLoadingFallback />}>
                     <AppRouter />
                   </Suspense>
                 </TooltipProvider>
