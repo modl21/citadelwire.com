@@ -10,6 +10,14 @@ import {
 } from 'fs';
 import { resolve, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
+import {
+  buildDefaultOgSvg,
+  buildDonateOgSvg,
+  buildPostOgSvg,
+  OG_HEIGHT,
+  OG_WIDTH,
+  renderOgSvgToPng,
+} from './og-card.mjs';
 
 // Polyfill WebSocket for Node
 globalThis.WebSocket = WebSocket;
@@ -21,7 +29,9 @@ const DIST_DIR = resolve(ROOT_DIR, 'dist');
 
 const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d5860430bcb97c';
 const SITE_URL = 'https://citadelwire.com';
-const OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
+const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
+const OG_IMAGE = `${SITE_URL}/og-default.png`;
+const OG_CARD_LIMIT = 250;
 const RELAYS = [
   'wss://premium.primal.net',
   'wss://relay.ditto.pub',
@@ -964,10 +974,352 @@ function buildJsonFeed(entries, { title, description, feedUrl }) {
   );
 }
 
+function unescapeHtml(str) {
+  return String(str)
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
 function replaceOrInsertHeadTag(html, pattern, replacement) {
   return pattern.test(html)
     ? html.replace(pattern, replacement)
     : html.replace('</head>', `    ${replacement}\n  </head>`);
+}
+
+function applyPostMeta(appHtml, {
+  title,
+  description,
+  url,
+  image,
+  imageAlt,
+  ogType = 'article',
+  publishedTime,
+  section,
+}) {
+  const resolvedImage = image || (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
+  const isPng = resolvedImage.endsWith('.png');
+  const escapedTitle = escapeAttribute(title);
+  const escapedDescription = escapeAttribute(description);
+  const escapedUrl = escapeAttribute(url);
+  const escapedImage = escapeAttribute(resolvedImage);
+  const escapedAlt = escapeAttribute(imageAlt || title);
+
+  const htmlWithTitle = replaceOrInsertHeadTag(appHtml, /<title>.*?<\/title>/s, `<title>${escapedTitle}</title>`);
+  const metaReplacements = [
+    [/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${escapedUrl}" />`],
+    [/<meta name="description" content="[^"]*"\s*\/?>(?![\s\S]*<meta name="description")/, `<meta name="description" content="${escapedDescription}" />`],
+    [/<meta property="og:site_name" content="[^"]*"\s*\/?>/, '<meta property="og:site_name" content="CITADEL WIRE" />'],
+    [/<meta property="og:title" content="[^"]*"\s*\/?>(?![\s\S]*<meta property="og:title")/, `<meta property="og:title" content="${escapedTitle}" />`],
+    [/<meta property="og:description" content="[^"]*"\s*\/?>(?![\s\S]*<meta property="og:description")/, `<meta property="og:description" content="${escapedDescription}" />`],
+    [/<meta property="og:image" content="[^"]*"\s*\/?>(?![\s\S]*<meta property="og:image")/, `<meta property="og:image" content="${escapedImage}" />`],
+    [/<meta property="og:image:secure_url" content="[^"]*"\s*\/?>/, `<meta property="og:image:secure_url" content="${escapedImage}" />`],
+    [/<meta property="og:image:type" content="[^"]*"\s*\/?>/, `<meta property="og:image:type" content="${isPng ? 'image/png' : 'image/jpeg'}" />`],
+    [/<meta property="og:image:width" content="[^"]*"\s*\/?>/, `<meta property="og:image:width" content="${OG_WIDTH}" />`],
+    [/<meta property="og:image:height" content="[^"]*"\s*\/?>/, `<meta property="og:image:height" content="${OG_HEIGHT}" />`],
+    [/<meta property="og:image:alt" content="[^"]*"\s*\/?>/, `<meta property="og:image:alt" content="${escapedAlt}" />`],
+    [/<meta property="og:type" content="[^"]*"\s*\/?>(?![\s\S]*<meta property="og:type")/, `<meta property="og:type" content="${escapeAttribute(ogType)}" />`],
+    [/<meta property="og:url" content="[^"]*"\s*\/?>(?![\s\S]*<meta property="og:url")/, `<meta property="og:url" content="${escapedUrl}" />`],
+    [/<meta name="twitter:card" content="[^"]*"\s*\/?>(?![\s\S]*<meta name="twitter:card")/, '<meta name="twitter:card" content="summary_large_image" />'],
+    [/<meta name="twitter:title" content="[^"]*"\s*\/?>(?![\s\S]*<meta name="twitter:title")/, `<meta name="twitter:title" content="${escapedTitle}" />`],
+    [/<meta name="twitter:description" content="[^"]*"\s*\/?>(?![\s\S]*<meta name="twitter:description")/, `<meta name="twitter:description" content="${escapedDescription}" />`],
+    [/<meta name="twitter:image" content="[^"]*"\s*\/?>(?![\s\S]*<meta name="twitter:image")/, `<meta name="twitter:image" content="${escapedImage}" />`],
+    [/<meta name="twitter:image:alt" content="[^"]*"\s*\/?>/, `<meta name="twitter:image:alt" content="${escapedAlt}" />`],
+  ];
+
+  if (publishedTime) {
+    metaReplacements.push([
+      /<meta property="article:published_time" content="[^"]*"\s*\/?>/,
+      `<meta property="article:published_time" content="${escapeAttribute(publishedTime)}" />`,
+    ]);
+  }
+  if (section) {
+    metaReplacements.push([
+      /<meta property="article:section" content="[^"]*"\s*\/?>/,
+      `<meta property="article:section" content="${escapeAttribute(section)}" />`,
+    ]);
+  }
+
+  return metaReplacements.reduce(
+    (html, [pattern, replacement]) => replaceOrInsertHeadTag(html, pattern, replacement),
+    htmlWithTitle,
+  );
+}
+
+function getMetaContent(html, pattern) {
+  const raw = pattern.exec(html)?.[1];
+  return raw !== undefined ? unescapeHtml(raw) : undefined;
+}
+
+/**
+ * Store the canonical path in a CSP-safe <meta> tag instead of an inline <script>
+ * (which would violate script-src 'self').
+ */
+function withCanonicalMeta(html, canonicalPath) {
+  return replaceOrInsertHeadTag(
+    html,
+    /<meta name="citadel:canonical-path" content="[^"]*"\s*\/?>/,
+    `<meta name="citadel:canonical-path" content="${escapeAttribute(canonicalPath)}" />`,
+  );
+}
+
+function buildPostHtml(entry, appHtml, hasPerPostOgImage = false) {
+  const slug = getPostUtcSlug(entry.event);
+  const ogImageUrl = hasPerPostOgImage
+    ? `${SITE_URL}/posts/${slug}/og.png`
+    : (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
+
+  return withCanonicalMeta(
+    applyPostMeta(appHtml, {
+      title: `${entry.itemTitle} · CITADEL WIRE`,
+      description: entry.summary,
+      url: entry.postUrl,
+      image: ogImageUrl,
+      imageAlt: `${entry.itemTitle} — CITADEL WIRE`,
+      ogType: 'article',
+      publishedTime: toIsoDate(entry.event.created_at),
+      section: entry.category,
+    }),
+    getPostCanonicalPath(entry.event),
+  );
+}
+
+function buildDonateHtml(appHtml) {
+  const donateImage = existsSync(resolve(PUBLIC_DIR, 'og-donate.png'))
+    ? `${SITE_URL}/og-donate.png`
+    : (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
+
+  return withCanonicalMeta(
+    applyPostMeta(appHtml, {
+      title: 'Support CITADEL WIRE',
+      description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No ads, no sponsors, no paywalls.',
+      url: `${SITE_URL}/donate`,
+      image: donateImage,
+      imageAlt: 'Support CITADEL WIRE — Independent, high signal news',
+      ogType: 'website',
+    }),
+    '/donate',
+  );
+}
+
+function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
+  const title = getMetaContent(previewHtml, /<title>(.*?)<\/title>/s) ?? 'CITADEL WIRE post · CITADEL WIRE';
+  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? 'CITADEL WIRE post with Nostr discussion, likes, reposts, and zaps.';
+  const url = getMetaContent(previewHtml, /<meta property="og:url" content="([^"]*)"\s*\/?>(?![\s\S]*<meta property="og:url")/) ?? `${SITE_URL}/posts/${slug}`;
+  const hasOgPng = existsSync(resolve(PUBLIC_DIR, 'posts', slug, 'og.png'));
+  const image = hasOgPng
+    ? `${SITE_URL}/posts/${slug}/og.png`
+    : (getMetaContent(previewHtml, /<meta property="og:image" content="([^"]*)"\s*\/?>(?![\s\S]*<meta property="og:image")/) ?? OG_IMAGE);
+  const imageAlt = getMetaContent(previewHtml, /<meta property="og:image:alt" content="([^"]*)"\s*\/?>/) ?? title;
+  const publishedTime = getMetaContent(previewHtml, /<meta property="article:published_time" content="([^"]*)"\s*\/?>/);
+  const section = getMetaContent(previewHtml, /<meta property="article:section" content="([^"]*)"\s*\/?>/);
+
+  return withCanonicalMeta(
+    applyPostMeta(appHtml, { title, description, url, image, imageAlt, ogType: 'article', publishedTime, section }),
+    `/posts/${slug}`,
+  );
+}
+
+async function writeBrandOgImages() {
+  let rendered = 0;
+  const defaultPng = await renderOgSvgToPng(buildDefaultOgSvg());
+  if (defaultPng) {
+    writeFileSync(resolve(PUBLIC_DIR, 'og-default.png'), defaultPng);
+    rendered++;
+  }
+  const donatePng = await renderOgSvgToPng(buildDonateOgSvg());
+  if (donatePng) {
+    writeFileSync(resolve(PUBLIC_DIR, 'og-donate.png'), donatePng);
+    rendered++;
+  }
+  if (rendered > 0) {
+    console.log(`Rendered ${rendered} brand 1200x630 OG images (og-default.png, og-donate.png)`);
+  }
+}
+
+async function writePostPreviewPages(entries) {
+  const indexPath = resolve(ROOT_DIR, 'index.html');
+  const appHtml = readFileSync(indexPath, 'utf-8');
+  const postsDir = resolve(PUBLIC_DIR, 'posts');
+  mkdirSync(postsDir, { recursive: true });
+  const seenSlugs = new Set();
+  let ogRenderedCount = 0;
+
+  for (let idx = 0; idx < entries.length; idx++) {
+    const entry = entries[idx];
+    const slug = getPostUtcSlug(entry.event);
+    seenSlugs.add(slug);
+    const postDir = resolve(postsDir, slug);
+    mkdirSync(postDir, { recursive: true });
+
+    const ogPngPath = resolve(postDir, 'og.png');
+    let hasOgImage = existsSync(ogPngPath);
+    if (!hasOgImage && idx < OG_CARD_LIMIT) {
+      const pngBuffer = await renderOgSvgToPng(buildPostOgSvg(entry));
+      if (pngBuffer) {
+        writeFileSync(ogPngPath, pngBuffer);
+        hasOgImage = true;
+        ogRenderedCount++;
+      }
+    }
+
+    writeFileSync(resolve(postDir, 'index.html'), buildPostHtml(entry, appHtml, hasOgImage), 'utf-8');
+  }
+
+  // Write dedicated /donate preview page as well
+  const donateDir = resolve(PUBLIC_DIR, 'donate');
+  mkdirSync(donateDir, { recursive: true });
+  writeFileSync(resolve(donateDir, 'index.html'), buildDonateHtml(appHtml), 'utf-8');
+
+  if (ogRenderedCount > 0) {
+    console.log(`Rendered ${ogRenderedCount} new 1200x630 per-post OG PNG cards`);
+  }
+
+  return seenSlugs;
+}
+
+function getExistingPostSlugs() {
+  const postsDir = resolve(PUBLIC_DIR, 'posts');
+  if (!existsSync(postsDir)) return [];
+
+  return readdirSync(postsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(resolve(postsDir, entry.name, 'index.html')))
+    .map((entry) => entry.name);
+}
+
+function syncPublicFeedsToDist() {
+  if (!existsSync(DIST_DIR)) return;
+
+  for (const topLevelFile of ['feed.xml', 'feed.json', 'feed.xsl', 'og-default.png', 'og-donate.png', 'boot-guard.js']) {
+    const src = resolve(PUBLIC_DIR, topLevelFile);
+    if (existsSync(src)) {
+      copyFileSync(src, resolve(DIST_DIR, topLevelFile));
+    }
+  }
+
+  const publicFeedDir = resolve(PUBLIC_DIR, 'feed');
+  if (existsSync(publicFeedDir)) {
+    const distFeedDir = resolve(DIST_DIR, 'feed');
+    mkdirSync(distFeedDir, { recursive: true });
+    for (const file of readdirSync(publicFeedDir)) {
+      copyFileSync(resolve(publicFeedDir, file), resolve(distFeedDir, file));
+    }
+  }
+}
+
+function syncPostPreviewPagesToDist(entries = [], extraSlugs = []) {
+  if (!existsSync(DIST_DIR)) return;
+  const indexPath = resolve(DIST_DIR, 'index.html');
+  if (!existsSync(indexPath)) return;
+
+  const appHtml = readFileSync(indexPath, 'utf-8');
+  const postsDir = resolve(DIST_DIR, 'posts');
+  rmSync(postsDir, { recursive: true, force: true });
+  mkdirSync(postsDir, { recursive: true });
+  const seenSlugs = new Set(extraSlugs);
+
+  for (const entry of entries) {
+    const slug = getPostUtcSlug(entry.event);
+    seenSlugs.add(slug);
+    const postDir = resolve(postsDir, slug);
+    mkdirSync(postDir, { recursive: true });
+    const publicOgPng = resolve(PUBLIC_DIR, 'posts', slug, 'og.png');
+    const hasOgPng = existsSync(publicOgPng);
+    if (hasOgPng) {
+      copyFileSync(publicOgPng, resolve(postDir, 'og.png'));
+    }
+    writeFileSync(resolve(postDir, 'index.html'), buildPostHtml(entry, appHtml, hasOgPng), 'utf-8');
+  }
+
+  for (const slug of seenSlugs) {
+    const publicPostPath = resolve(PUBLIC_DIR, 'posts', slug, 'index.html');
+    if (!existsSync(publicPostPath)) continue;
+    const postDir = resolve(postsDir, slug);
+    mkdirSync(postDir, { recursive: true });
+    const publicOgPng = resolve(PUBLIC_DIR, 'posts', slug, 'og.png');
+    if (existsSync(publicOgPng)) {
+      copyFileSync(publicOgPng, resolve(postDir, 'og.png'));
+    }
+    const previewHtml = readFileSync(publicPostPath, 'utf-8');
+    writeFileSync(resolve(postDir, 'index.html'), buildPostHtmlFromPreview(slug, previewHtml, appHtml), 'utf-8');
+  }
+
+  // Sync /donate static OG HTML page into dist/donate/index.html
+  const distDonateDir = resolve(DIST_DIR, 'donate');
+  mkdirSync(distDonateDir, { recursive: true });
+  writeFileSync(resolve(distDonateDir, 'index.html'), buildDonateHtml(appHtml), 'utf-8');
+}
+
+async function main() {
+  const syncOnly = process.argv.includes('--sync-only');
+
+  if (syncOnly) {
+    const existingSlugs = getExistingPostSlugs();
+    syncPublicFeedsToDist();
+    syncPostPreviewPagesToDist([], existingSlugs);
+    console.log(`Synced generated feeds, OG images, and ${existingSlugs.length} post previews into dist/`);
+    return;
+  }
+
+  await writeBrandOgImages();
+
+  console.log('Fetching posts from Nostr relays...');
+  const posts = await fetchPosts();
+  console.log(`Fetched ${posts.length} posts`);
+
+  const preparedEntries = posts.map((event) => {
+    const postType = getPostType(event);
+    return {
+      event,
+      postType,
+      category: POST_TYPE_LABELS[postType] ?? 'MAIN WIRE',
+      itemTitle: getFeedItemTitle(event, postType),
+      summary: getFeedItemSummary(event, postType),
+      htmlContent: renderFeedContentHtml(event, postType),
+      postUrl: getPostUrl(event),
+    };
+  });
+
+  mkdirSync(resolve(PUBLIC_DIR, 'feed'), { recursive: true });
+
+  for (const def of FEED_DEFINITIONS) {
+    const matching = (def.types
+      ? preparedEntries.filter((entry) => def.types.has(entry.postType))
+      : preparedEntries
+    ).slice(0, def.maxItems);
+
+    const xml = buildRSS(matching, {
+      title: def.title,
+      description: def.description,
+      selfUrl: `${SITE_URL}/${def.path}`,
+    });
+    writeFileSync(resolve(PUBLIC_DIR, def.path), xml, 'utf-8');
+
+    if (def.jsonPath) {
+      const json = buildJsonFeed(matching, {
+        title: def.title,
+        description: def.description,
+        feedUrl: `${SITE_URL}/${def.jsonPath}`,
+      });
+      writeFileSync(resolve(PUBLIC_DIR, def.jsonPath), json, 'utf-8');
+    }
+
+    console.log(`Wrote public/${def.path} (${matching.length} items)${def.jsonPath ? ` + public/${def.jsonPath}` : ''}`);
+  }
+
+  const existingSlugs = getExistingPostSlugs();
+  const generatedSlugs = await writePostPreviewPages(preparedEntries);
+  syncPublicFeedsToDist();
+  syncPostPreviewPagesToDist(preparedEntries, [...existingSlugs, ...generatedSlugs]);
+
+  const distPostsDir = resolve(DIST_DIR, 'posts');
+  if (existsSync(distPostsDir)) {
+    console.log(`Post preview HTML & OG cards written to ${relative(ROOT_DIR, distPostsDir)}`);
+  }
+  console.log(`RSS/JSON feeds and ${preparedEntries.length} post previews written`);
 }
 
 function applyPostMeta(appHtml, { title, description, url }) {

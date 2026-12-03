@@ -243,7 +243,9 @@ export function getWirePreviewHeadline(content: string): string {
       .replace(/\*\*(.+?)\*\*/g, '$1')
       .trim();
     if (!cleaned) continue;
-    return cleaned.length > 74 ? `${cleaned.slice(0, 71).trim()}…` : cleaned;
+    if (cleaned.length <= 84) return cleaned;
+    const sliced = cleaned.slice(0, 81).replace(/\s+\S*$/, '').trim();
+    return `${sliced || cleaned.slice(0, 81).trim()}…`;
   }
   return 'CITADEL WIRE';
 }

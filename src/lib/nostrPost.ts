@@ -47,9 +47,20 @@ export function encodePostPath(event: NostrEvent): string {
   return `/posts/${getPostUtcSlug(event)}`;
 }
 
+export function getCanonicalPathFromDocument(): string | undefined {
+  if (typeof document !== 'undefined') {
+    const metaPath = document.querySelector<HTMLMetaElement>('meta[name="citadel:canonical-path"]')?.content;
+    if (metaPath) return metaPath;
+  }
+  if (typeof window !== 'undefined' && window.__CITADEL_CANONICAL_PATH__) {
+    return window.__CITADEL_CANONICAL_PATH__;
+  }
+  return undefined;
+}
+
 export function parsePostPointer(identifier: string | undefined): PostPointer | null {
-  if (!identifier && typeof window !== 'undefined') {
-    const canonicalIdentifier = window.__CITADEL_CANONICAL_PATH__?.match(/^\/posts\/([^/?#]+)/)?.[1];
+  if (!identifier) {
+    const canonicalIdentifier = getCanonicalPathFromDocument()?.match(/^\/posts\/([^/?#]+)/)?.[1];
     if (canonicalIdentifier) return parsePostPointer(canonicalIdentifier);
   }
 

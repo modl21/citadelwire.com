@@ -60,7 +60,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { CITADEL_FEED_RELAYS, CITADEL_PUBKEY, getPostType, type PostType } from '@/hooks/useCitadelFeed';
 import { readCachedCitadelPosts } from '@/lib/citadelFeedStore';
-import { encodePostPath, getEventTitle, getPostIdPrefix, getPostUtcSlug, parsePostPointer, useNostrEvent } from '@/lib/nostrPost';
+import { encodePostPath, getCanonicalPathFromDocument, getEventTitle, getPostIdPrefix, getPostUtcSlug, parsePostPointer, useNostrEvent } from '@/lib/nostrPost';
 import { downloadPostScreenshot } from '@/lib/postScreenshot';
 import { estimateReadMinutes, extractWireMetaHeader, getWirePreviewHeadline } from '@/lib/wireFormatting';
 import { cn } from '@/lib/utils';
@@ -253,7 +253,7 @@ export default function PostPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { savedIds, toggleSaved } = useSavedWires();
-  const routeIdentifier = identifier ?? (typeof window !== 'undefined' ? window.__CITADEL_CANONICAL_PATH__?.match(/^\/posts\/([^/?#]+)/)?.[1] : undefined);
+  const routeIdentifier = identifier ?? getCanonicalPathFromDocument()?.match(/^\/posts\/([^/?#]+)/)?.[1];
   const pointer = useMemo(() => parsePostPointer(routeIdentifier), [routeIdentifier]);
   const locationState = location.state as PostLocationState | null;
   const cameFromFeed = Boolean(locationState?.fromFeed);
@@ -382,14 +382,28 @@ export default function PostPage() {
   const publishedUtc = event ? new Date(event.created_at * 1000).toUTCString() : '';
   const supportsNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
+  const seoHeadline = event ? getWirePreviewHeadline(event.content) : title;
+  const seoTitle = event ? `${getPostTypeLabel(postType)}: ${seoHeadline} · CITADEL WIRE` : 'CITADEL WIRE post';
+  const seoDescription = metaHeader
+    ? metaHeader.bodyContent.replace(/\s+/g, ' ').trim().slice(0, 200)
+    : 'CITADEL WIRE post with kind 1 replies, likes, reposts and zaps.';
+  const postOgImage = event ? `${SITE_URL}/posts/${getPostUtcSlug(event)}/og.png` : `${SITE_URL}/og-default.png`;
+
   useSeoMeta({
-    title: `${title} · CITADEL WIRE`,
-    description: event?.content.slice(0, 160) ?? 'CITADEL WIRE post with kind 1 replies, likes, reposts and zaps.',
-    ogTitle: `${title} · CITADEL WIRE`,
-    ogDescription: event?.content.slice(0, 160) ?? 'CITADEL WIRE post with kind 1 replies, likes, reposts and zaps.',
-    twitterCard: 'summary',
-    twitterTitle: `${title} · CITADEL WIRE`,
-    twitterDescription: event?.content.slice(0, 160) ?? 'CITADEL WIRE post with kind 1 replies, likes, reposts and zaps.',
+    title: seoTitle,
+    description: seoDescription,
+    ogSiteName: 'CITADEL WIRE',
+    ogTitle: seoTitle,
+    ogDescription: seoDescription,
+    ogImage: postOgImage,
+    ogImageWidth: 1200,
+    ogImageHeight: 630,
+    ogType: 'article',
+    ogUrl: canonicalUrl,
+    twitterCard: 'summary_large_image',
+    twitterTitle: seoTitle,
+    twitterDescription: seoDescription,
+    twitterImage: postOgImage,
   });
 
   if (!pointer) return <NotFound />;

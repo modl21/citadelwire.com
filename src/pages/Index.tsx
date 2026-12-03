@@ -637,15 +637,18 @@ const Index = () => {
 
   useSeoMeta({
     title: 'CITADEL WIRE',
-    description: 'high signal news',
+    description: 'Independent, high signal global news — live 24/7.',
+    ogSiteName: 'CITADEL WIRE',
     ogTitle: 'CITADEL WIRE',
-    ogDescription: 'high signal news',
-    ogImage: 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg',
+    ogDescription: 'Independent, high signal global news — live 24/7.',
+    ogImage: 'https://citadelwire.com/og-default.png',
+    ogImageWidth: 1200,
+    ogImageHeight: 630,
     ogType: 'website',
-    twitterCard: 'summary',
+    twitterCard: 'summary_large_image',
     twitterTitle: 'CITADEL WIRE',
-    twitterDescription: 'high signal news',
-    twitterImage: 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg',
+    twitterDescription: 'Independent, high signal global news — live 24/7.',
+    twitterImage: 'https://citadelwire.com/og-default.png',
   });
 
   return (

@@ -51,14 +51,17 @@ export default function DonatePage() {
   useSeoMeta({
     title: 'Support CITADEL WIRE',
     description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No ads, no sponsors, no paywalls.',
+    ogSiteName: 'CITADEL WIRE',
     ogTitle: 'Support CITADEL WIRE',
     ogDescription: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No ads, no sponsors, no paywalls.',
-    ogImage: 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg',
+    ogImage: 'https://citadelwire.com/og-donate.png',
+    ogImageWidth: 1200,
+    ogImageHeight: 630,
     ogType: 'website',
-    twitterCard: 'summary',
+    twitterCard: 'summary_large_image',
     twitterTitle: 'Support CITADEL WIRE',
     twitterDescription: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No ads, no sponsors, no paywalls.',
-    twitterImage: 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg',
+    twitterImage: 'https://citadelwire.com/og-donate.png',
   });
 
   return (
