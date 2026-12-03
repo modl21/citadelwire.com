@@ -513,6 +513,28 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* Feed card editorial refinements */
+.note-content.feed-card-content .editor-wire-headline {
+  font-size: 1.16em;
+  font-weight: 800;
+  line-height: 1.32;
+  letter-spacing: -0.018em;
+  margin-top: 0;
+  margin-bottom: 0.7em;
+}
+.note-content.feed-card-content p {
+  margin-top: 0.6em;
+  margin-bottom: 0.6em;
+}
+.note-content.feed-card-content ul li {
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
+}
+.note-content.feed-card-content ul.nested li {
+  margin-top: 0.16em;
+  margin-bottom: 0.16em;
+}
+
 /* Post detail page editorial refinements */
 .note-content.post-detail-content .editor-wire-headline {
   font-size: 1.28em;

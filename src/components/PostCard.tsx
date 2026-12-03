@@ -1,14 +1,18 @@
-import { memo, useState, useSyncExternalStore } from 'react';
+import { memo, useMemo, useState, useSyncExternalStore } from 'react';
 import { type NostrEvent } from '@nostrify/nostrify';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow, format } from 'date-fns';
-import { Bookmark, Check, Loader2, Share2 } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ImageDown, Link2, Loader2 } from 'lucide-react';
 import { NoteContent } from '@/components/NoteContent';
+import { useToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 import { CITADEL_FEED_RELAYS, getPostType, type PostType } from '@/hooks/useCitadelFeed';
 import { encodePostPath, getPostIdPrefix, getPostUtcSlug } from '@/lib/nostrPost';
 import { downloadPostScreenshot } from '@/lib/postScreenshot';
+import { estimateReadMinutes, extractWireMetaHeader } from '@/lib/wireFormatting';
+
+const SITE_URL = 'https://citadelwire.com';
 
 interface PostCardProps {
   event: NostrEvent;
@@ -43,12 +47,22 @@ function subscribeToClock(listener: () => void) {
   };
 }
 
-const RelativeTimestamp = memo(function RelativeTimestamp({ timestamp }: { timestamp: number }) {
+const RelativeTimestamp = memo(function RelativeTimestamp({
+  timestamp,
+  title,
+}: {
+  timestamp: number;
+  title: string;
+}) {
   useSyncExternalStore(subscribeToClock, getMinute, getMinute);
   return (
-    <span className="shrink-0 text-[11px] text-muted-foreground/40">
+    <time
+      dateTime={new Date(timestamp * 1000).toISOString()}
+      title={title}
+      className="shrink-0 text-[11px] font-medium text-muted-foreground/70"
+    >
       {formatDistanceToNow(new Date(timestamp * 1000), { addSuffix: true })}
-    </span>
+    </time>
   );
 });
 
@@ -67,6 +81,17 @@ const POST_TYPE_STYLES: Record<PostType, string | null> = {
   'editor-wire': 'text-cyan-300',
 };
 
+const POST_TYPE_BADGE_STYLES: Record<PostType, string> = {
+  'standard': 'border-border/60 bg-muted/40 text-muted-foreground',
+  'live-wire': 'border-red-500/30 bg-red-500/15 text-red-300',
+  'code-wire': 'border-yellow-500/30 bg-yellow-500/10 text-yellow-300',
+  'morning-wire': 'border-amber-500/30 bg-amber-500/15 text-amber-300',
+  'daily-wire': 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+  'weekly-wire': 'border-sky-500/30 bg-sky-500/15 text-sky-300',
+  'forward-wire': 'border-orange-500/30 bg-orange-500/15 text-orange-300',
+  'editor-wire': 'border-cyan-500/30 bg-cyan-500/15 text-cyan-300',
+};
+
 /** Subtle left accent stripe + faint tint so special editions stand out at a glance. */
 const POST_TYPE_CARD_ACCENT: Record<PostType, string | null> = {
   'standard': null,
@@ -79,6 +104,10 @@ const POST_TYPE_CARD_ACCENT: Record<PostType, string | null> = {
   'editor-wire': 'border-l-2 border-l-cyan-400/80 bg-cyan-500/[0.04]',
 };
 
+function getPostTypeLabel(postType: PostType): string {
+  return postType === 'standard' ? 'MAIN WIRE' : postType.replace('-', ' ').toUpperCase();
+}
+
 export const PostCard = memo(function PostCard({
   event,
   isFirst,
@@ -90,12 +119,33 @@ export const PostCard = memo(function PostCard({
 }: PostCardProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [shareState, setShareState] = useState<'idle' | 'generating' | 'done'>('idle');
+  const [linkCopied, setLinkCopied] = useState(false);
+
   const absolute = format(new Date(event.created_at * 1000), 'MMM d, yyyy · h:mm a');
   const postPath = encodePostPath(event);
+  const canonicalUrl = `${SITE_URL}${postPath}`;
   const postType = providedPostType ?? getPostType(event);
   const postTypeClassName = POST_TYPE_STYLES[postType];
+  const badgeClassName = POST_TYPE_BADGE_STYLES[postType];
   const cardAccentClassName = POST_TYPE_CARD_ACCENT[postType];
+
+  const metaHeader = useMemo(() => extractWireMetaHeader(event.content), [event.content]);
+  const readMinutes = useMemo(() => estimateReadMinutes(event.content), [event.content]);
+
+  const handleCopyLink = async (copyEvent: React.MouseEvent<HTMLButtonElement>) => {
+    copyEvent.preventDefault();
+    copyEvent.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(canonicalUrl);
+      setLinkCopied(true);
+      toast({ title: 'Link copied', description: canonicalUrl });
+      setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      toast({ title: 'Could not copy link', description: canonicalUrl, variant: 'destructive' });
+    }
+  };
 
   const handleShare = async (shareEvent: React.MouseEvent<HTMLButtonElement>) => {
     shareEvent.preventDefault();
@@ -146,30 +196,36 @@ export const PostCard = memo(function PostCard({
         openPost();
       }}
       className={cn(
-        'group relative block cursor-pointer py-4 sm:py-5 px-4 sm:px-6 transition-colors duration-200 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40',
-        !isFirst && 'wire-post-deferred border-t border-border/40',
+        'group relative block cursor-pointer py-5 sm:py-6 px-4 sm:px-6 transition-colors duration-200 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40',
+        !isFirst && 'wire-post-deferred border-t border-border/50',
         cardAccentClassName,
         isSelected && 'ring-1 ring-inset ring-amber-400/50 bg-amber-500/[0.04]',
       )}
       aria-label="Open post discussion"
     >
-      {/* Timestamp + bookmark + share */}
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <time
-            dateTime={new Date(event.created_at * 1000).toISOString()}
+      {/* Unified Dispatch Header: edition pill + timestamp + block | quick actions */}
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span
             className={cn(
-              'truncate text-[11px] font-medium tracking-wide uppercase',
-              postTypeClassName ? `font-bold tracking-tight ${postTypeClassName}` : 'text-muted-foreground/50',
+              'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider leading-none',
+              badgeClassName,
             )}
-            title={absolute}
           >
-            {postTypeClassName ? postType.replace('-', ' ').toUpperCase() : absolute}
-          </time>
-          <span className="text-[11px] text-muted-foreground/30">·</span>
-          <RelativeTimestamp timestamp={event.created_at} />
+            {getPostTypeLabel(postType)}
+          </span>
+          <RelativeTimestamp timestamp={event.created_at} title={absolute} />
+          {metaHeader.blockHeight && (
+            <>
+              <span className="hidden xs:inline sm:inline text-[11px] text-muted-foreground/30">·</span>
+              <span className="hidden xs:inline sm:inline font-mono text-[10.5px] font-semibold text-muted-foreground/60 tabular-nums">
+                Block {metaHeader.blockHeight}
+              </span>
+            </>
+          )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+
+        <div className="flex items-center gap-1 shrink-0">
           {onToggleSaved && (
             <button
               type="button"
@@ -178,10 +234,10 @@ export const PostCard = memo(function PostCard({
               aria-label={isSaved ? 'Remove bookmark' : 'Save wire for later'}
               title={isSaved ? 'Saved — click to remove' : 'Save wire for later'}
               className={cn(
-                'inline-flex shrink-0 items-center justify-center rounded-full border p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40',
+                'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40',
                 isSaved
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
-                  : 'border-border/40 bg-background/45 text-muted-foreground/55 opacity-80 hover:border-amber-400/30 hover:bg-amber-400/10 hover:text-amber-300',
+                  : 'border-border/50 bg-muted/20 text-muted-foreground/70 hover:border-amber-400/40 hover:bg-muted/50 hover:text-foreground',
               )}
             >
               <Bookmark className={cn('h-3.5 w-3.5', isSaved && 'fill-current')} />
@@ -189,34 +245,83 @@ export const PostCard = memo(function PostCard({
           )}
           <button
             type="button"
-            onClick={handleShare}
+            onClick={(e) => void handleCopyLink(e)}
+            aria-label="Copy link to post"
+            title="Copy link to post"
+            className={cn(
+              'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40',
+              linkCopied
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                : 'border-border/50 bg-muted/20 text-muted-foreground/70 hover:border-amber-400/40 hover:bg-muted/50 hover:text-foreground',
+            )}
+          >
+            {linkCopied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => void handleShare(e)}
             disabled={shareState === 'generating'}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/40 bg-background/45 px-2 py-1 text-[11px] font-semibold text-muted-foreground/55 opacity-80 transition-colors hover:border-amber-400/30 hover:bg-amber-400/10 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40 disabled:opacity-60"
-            aria-label="Download post screenshot"
-            title="Download watermarked screenshot for sharing"
+            className={cn(
+              'inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40 disabled:opacity-60',
+              shareState === 'done'
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                : 'border-border/50 bg-muted/20 text-muted-foreground/70 hover:border-amber-400/40 hover:bg-muted/50 hover:text-foreground',
+            )}
+            aria-label="Save shareable PNG card"
+            title="Download 2× shareable PNG card"
           >
             {shareState === 'generating' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : shareState === 'done' ? (
-              <Check className="h-3.5 w-3.5 text-emerald-300" />
+              <Check className="h-3.5 w-3.5" />
             ) : (
-              <Share2 className="h-3.5 w-3.5" />
+              <ImageDown className="h-3.5 w-3.5" />
             )}
-            <span>{shareState === 'done' ? 'Saved' : 'Share'}</span>
+            <span className="hidden sm:inline">{shareState === 'done' ? 'Saved' : 'Card'}</span>
           </button>
         </div>
       </div>
 
-      {/* Content */}
+      {/* Compact historical market snapshot strip (replaces noisy uppercase H3 ticker line) */}
+      {metaHeader.marketTicks.length > 0 && (
+        <div
+          aria-label="Market snapshot at publication"
+          className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/40 bg-muted/20 px-2.5 py-1 text-[11px] tabular-nums"
+        >
+          {metaHeader.marketTicks.map((tick, idx) => (
+            <span key={`${tick.label}-${idx}`} className="inline-flex items-baseline gap-1">
+              {tick.label && (
+                <span className="text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground/60">
+                  {tick.label}
+                </span>
+              )}
+              <span className="font-semibold text-foreground/90">{tick.value}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Body Content */}
       <NoteContent
         event={event}
-        className="text-[15px] sm:text-[15px] text-foreground/95 leading-[1.75] tracking-[-0.01em]"
+        contentOverride={metaHeader.hasExtractedHeader ? metaHeader.bodyContent : undefined}
+        className="feed-card-content text-[14.5px] sm:text-[15px] text-foreground/95 leading-[1.68] tracking-[-0.01em]"
         titleClassName={postTypeClassName ? `font-black tracking-tight ${postTypeClassName}` : undefined}
         editorWire={postType === 'editor-wire'}
         highlightQuery={highlightQuery}
         showMoreInfo
       />
 
+      {/* Quiet editorial footer cue */}
+      <div className="mt-3.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground/50">
+        <span className="tabular-nums">
+          {absolute}{readMinutes > 1 ? ` · ${readMinutes} min read` : ''}
+        </span>
+        <span className="inline-flex items-center gap-0.5 font-semibold text-muted-foreground/60 transition-colors group-hover:text-amber-400">
+          <span>Open</span>
+          <ArrowUpRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+        </span>
+      </div>
     </article>
   );
 });
