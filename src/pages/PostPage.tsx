@@ -1,15 +1,39 @@
-import { useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSeoMeta } from '@unhead/react';
 import { format } from 'date-fns';
 import { nip19 } from 'nostr-tools';
-import { AlertTriangle, ArrowLeft, ArrowUpRight, Bookmark, Check, Copy, Loader2, Rabbit, Radio, Share2, Shield, Sparkles } from 'lucide-react';
-import type { NostrEvent, NostrMetadata } from '@nostrify/nostrify';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  Check,
+  Clock,
+  Copy,
+  FileText,
+  ImageDown,
+  Link2,
+  Loader2,
+  Moon,
+  Share2,
+  Shield,
+  Sun,
+} from 'lucide-react';
+import type { NostrEvent } from '@nostrify/nostrify';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { NoteContent } from '@/components/NoteContent';
@@ -18,22 +42,34 @@ import { ReplyComposer } from '@/components/ReplyComposer';
 import { MiniEventCard } from '@/components/MiniEventCard';
 import { TickerBar } from '@/components/TickerBar';
 import { DonateButton } from '@/components/DonateButton';
-import { clearStoredGuestAccount, getOrCreateGuestAccount, getStoredGuestPubkey, GUEST_NSEC_STORAGE_KEY, PRIMAL_DOWNLOAD_URL } from '@/components/auth/ActionLoginDialog';
+import { RssButton } from '@/components/RssButton';
+import {
+  clearStoredGuestAccount,
+  getOrCreateGuestAccount,
+  getStoredGuestPubkey,
+  GUEST_NSEC_STORAGE_KEY,
+  PRIMAL_DOWNLOAD_URL,
+} from '@/components/auth/ActionLoginDialog';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useLoginActions } from '@/hooks/useLoginActions';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { usePostEngagement } from '@/hooks/usePostEngagement';
 import { useSavedWires } from '@/hooks/useSavedWires';
+import { useTheme } from '@/hooks/useTheme';
+import { useToast } from '@/hooks/useToast';
 import { CITADEL_FEED_RELAYS, CITADEL_PUBKEY, getPostType, type PostType } from '@/hooks/useCitadelFeed';
-import { genUserName } from '@/lib/genUserName';
-import { getEventTitle, parsePostPointer, useNostrEvent } from '@/lib/nostrPost';
+import { readCachedCitadelPosts } from '@/lib/citadelFeedStore';
+import { encodePostPath, getEventTitle, getPostIdPrefix, getPostUtcSlug, parsePostPointer, useNostrEvent } from '@/lib/nostrPost';
 import { downloadPostScreenshot } from '@/lib/postScreenshot';
+import { estimateReadMinutes, extractWireMetaHeader, getWirePreviewHeadline } from '@/lib/wireFormatting';
 import { cn } from '@/lib/utils';
 import NotFound from '@/pages/NotFound';
 
+const SITE_URL = 'https://citadelwire.com';
+
 const POST_TYPE_TEXT_STYLES: Record<PostType, string> = {
-  'standard': 'text-amber-200',
+  'standard': 'text-amber-300',
   'live-wire': 'text-red-300',
   'code-wire': 'text-yellow-300',
   'morning-wire': 'text-amber-300',
@@ -43,27 +79,111 @@ const POST_TYPE_TEXT_STYLES: Record<PostType, string> = {
   'editor-wire': 'text-cyan-300',
 };
 
+const POST_TYPE_BADGE_STYLES: Record<PostType, string> = {
+  'standard': 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+  'live-wire': 'border-red-500/30 bg-red-500/15 text-red-300',
+  'code-wire': 'border-yellow-500/30 bg-yellow-500/10 text-yellow-300',
+  'morning-wire': 'border-amber-500/30 bg-amber-500/15 text-amber-300',
+  'daily-wire': 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+  'weekly-wire': 'border-sky-500/30 bg-sky-500/15 text-sky-300',
+  'forward-wire': 'border-orange-500/30 bg-orange-500/15 text-orange-300',
+  'editor-wire': 'border-cyan-500/30 bg-cyan-500/15 text-cyan-300',
+};
+
+const POST_TYPE_TOP_RULE: Record<PostType, string> = {
+  'standard': 'via-amber-400/50',
+  'live-wire': 'via-red-400/60',
+  'code-wire': 'via-yellow-400/60',
+  'morning-wire': 'via-amber-400/70',
+  'daily-wire': 'via-emerald-400/60',
+  'weekly-wire': 'via-sky-400/60',
+  'forward-wire': 'via-orange-400/60',
+  'editor-wire': 'via-cyan-400/70',
+};
+
+function getPostTypeLabel(postType: PostType): string {
+  return postType === 'standard' ? 'MAIN WIRE' : postType.replace('-', ' ').toUpperCase();
+}
+
+const ReadingProgressBar = memo(function ReadingProgressBar() {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    const update = () => {
+      const scrollTop = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      if (docHeight <= 120) {
+        setProgress(0);
+        return;
+      }
+      setProgress(Math.min(1, Math.max(0, scrollTop / docHeight)));
+    };
+
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+
+  if (progress <= 0.01) return null;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed inset-x-0 top-0 z-[60] h-[2px] bg-transparent pointer-events-none"
+    >
+      <div
+        className="h-full bg-amber-400/90 origin-left transition-transform duration-75"
+        style={{ transform: `scaleX(${progress})` }}
+      />
+    </div>
+  );
+});
+
+const PostThemeToggle = memo(function PostThemeToggle() {
+  const { theme, setTheme } = useTheme();
+  const isLightMode = theme === 'light';
+
+  return (
+    <button
+      type="button"
+      onClick={() => setTheme(isLightMode ? 'dark' : 'light')}
+      className="p-1.5 sm:p-2 rounded-full hover:bg-muted/60 transition-colors text-muted-foreground/60 hover:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40"
+      title={isLightMode ? 'Switch to dark mode' : 'Switch to light mode'}
+      aria-label={isLightMode ? 'Switch to dark mode' : 'Switch to light mode'}
+      aria-pressed={isLightMode}
+    >
+      {isLightMode ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+    </button>
+  );
+});
+
 function PostPageSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
-      <Skeleton className="mb-6 h-10 w-36" />
-      <Card className="overflow-hidden border-border/60 bg-card/70">
-        <CardContent className="space-y-5 p-5 sm:p-7">
-          <div className="flex items-center gap-3">
-            <Skeleton className="h-12 w-12 rounded-full" />
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-36" />
-              <Skeleton className="h-3 w-56" />
-            </div>
-          </div>
-          <div className="space-y-3">
-            <Skeleton className="h-5 w-11/12" />
-            <Skeleton className="h-5 w-full" />
-            <Skeleton className="h-5 w-3/4" />
-          </div>
-          <Skeleton className="h-12 w-full rounded-full" />
-        </CardContent>
-      </Card>
+    <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6">
+      <div className="mb-4 flex items-center justify-between">
+        <Skeleton className="h-8 w-28 rounded-full" />
+        <div className="flex gap-2">
+          <Skeleton className="h-8 w-20 rounded-full" />
+          <Skeleton className="h-8 w-20 rounded-full" />
+        </div>
+      </div>
+      <div className="space-y-4 sm:rounded-2xl sm:border sm:border-border/60 sm:bg-card/60 sm:p-6">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-5 w-24 rounded-full" />
+          <Skeleton className="h-4 w-40" />
+        </div>
+        <Skeleton className="h-8 w-full rounded-lg" />
+        <div className="space-y-2.5 pt-2">
+          <Skeleton className="h-4 w-11/12" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
+          <Skeleton className="h-4 w-3/4" />
+        </div>
+      </div>
     </div>
   );
 }
@@ -80,11 +200,58 @@ function isMatchingInitialEvent(event: NostrEvent | undefined, pointer: ReturnTy
   return Boolean(pointer.idPrefix && event.id.startsWith(pointer.idPrefix));
 }
 
+function useAdjacentWires(event: NostrEvent | null | undefined) {
+  const queryClient = useQueryClient();
+  const [neighbors, setNeighbors] = useState<{ newer: NostrEvent | null; older: NostrEvent | null }>({
+    newer: null,
+    older: null,
+  });
+
+  useEffect(() => {
+    if (!event?.id) {
+      setNeighbors({ newer: null, older: null });
+      return;
+    }
+
+    let cancelled = false;
+    const findInList = (list: NostrEvent[]) => {
+      const idx = list.findIndex((item) => item.id === event.id);
+      if (idx === -1) return null;
+      return {
+        newer: idx > 0 ? list[idx - 1] : null,
+        older: idx < list.length - 1 ? list[idx + 1] : null,
+      };
+    };
+
+    const cachedFeed = queryClient.getQueryData<NostrEvent[]>(['citadel-feed', CITADEL_FEED_RELAYS]);
+    if (cachedFeed && cachedFeed.length > 0) {
+      const found = findInList(cachedFeed);
+      if (found) {
+        setNeighbors(found);
+        return;
+      }
+    }
+
+    void readCachedCitadelPosts().then((stored) => {
+      if (cancelled || stored.length === 0) return;
+      const found = findInList(stored);
+      if (found) setNeighbors(found);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [event?.id, queryClient]);
+
+  return neighbors;
+}
+
 export default function PostPage() {
   const { identifier } = useParams<{ identifier: string }>();
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const { savedIds, toggleSaved } = useSavedWires();
   const routeIdentifier = identifier ?? (typeof window !== 'undefined' ? window.__CITADEL_CANONICAL_PATH__?.match(/^\/posts\/([^/?#]+)/)?.[1] : undefined);
   const pointer = useMemo(() => parsePostPointer(routeIdentifier), [routeIdentifier]);
@@ -94,15 +261,74 @@ export default function PostPage() {
   const { data: event, isLoading, isError } = useNostrEvent(pointer, initialEvent);
   const [replyOpen, setReplyOpen] = useState(false);
   const [shareState, setShareState] = useState<'idle' | 'generating' | 'done'>('idle');
+  const [linkCopied, setLinkCopied] = useState(false);
   const { user } = useCurrentUser();
   const isAnonAccount = Boolean(user && getStoredGuestPubkey() === user.pubkey);
-  const author = useAuthor(event?.pubkey);
   const engagement = usePostEngagement(event);
+  const { newer, older } = useAdjacentWires(event);
 
   const refreshEngagement = useCallback(() => {
     if (!event?.id) return;
     void queryClient.invalidateQueries({ queryKey: ['nostr', 'post-engagement', event.id] });
   }, [event?.id, queryClient]);
+
+  const canonicalUrl = useMemo(
+    () => (event ? `${SITE_URL}${encodePostPath(event)}` : SITE_URL),
+    [event],
+  );
+
+  const eventNevent = useMemo(
+    () => (event ? nip19.neventEncode({ id: event.id, author: event.pubkey, relays: CITADEL_FEED_RELAYS }) : ''),
+    [event],
+  );
+
+  const handleCopyLink = useCallback(async () => {
+    if (!event) return;
+    try {
+      await navigator.clipboard.writeText(canonicalUrl);
+      setLinkCopied(true);
+      toast({ title: 'Link copied', description: canonicalUrl });
+      setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      toast({ title: 'Could not copy link', description: canonicalUrl, variant: 'destructive' });
+    }
+  }, [event, canonicalUrl, toast]);
+
+  const handleCopyText = useCallback(async () => {
+    if (!event) return;
+    try {
+      await navigator.clipboard.writeText(`${event.content}\n\n${canonicalUrl}`);
+      toast({ title: 'Post text copied', description: 'Copied post content and link.' });
+    } catch {
+      toast({ title: 'Could not copy text', variant: 'destructive' });
+    }
+  }, [event, canonicalUrl, toast]);
+
+  const handleCopyNevent = useCallback(async () => {
+    if (!eventNevent) return;
+    try {
+      await navigator.clipboard.writeText(eventNevent);
+      toast({ title: 'Nostr event ID copied' });
+    } catch {
+      toast({ title: 'Could not copy Nostr ID', variant: 'destructive' });
+    }
+  }, [eventNevent, toast]);
+
+  const handleNativeShare = useCallback(async () => {
+    if (!event || typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      await handleCopyLink();
+      return;
+    }
+    try {
+      await navigator.share({
+        title: `${getWirePreviewHeadline(event.content)} · CITADEL WIRE`,
+        url: canonicalUrl,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      await handleCopyLink();
+    }
+  }, [event, canonicalUrl, handleCopyLink]);
 
   const handleShareScreenshot = useCallback(async () => {
     if (!event || shareState === 'generating') return;
@@ -114,11 +340,16 @@ export default function PostPage() {
         return;
       }
       setShareState('done');
+      toast({
+        title: result === 'shared' ? 'Share card ready' : 'Share card downloaded',
+        description: '2× watermarked PNG saved.',
+      });
       setTimeout(() => setShareState('idle'), 2000);
     } catch {
       setShareState('idle');
+      toast({ title: 'Could not generate image', variant: 'destructive' });
     }
-  }, [event, shareState]);
+  }, [event, shareState, toast]);
 
   const handleBackToWire = useCallback(() => {
     if (cameFromFeed) {
@@ -128,12 +359,28 @@ export default function PostPage() {
     }
   }, [cameFromFeed, navigate]);
 
-  const metadata: NostrMetadata | undefined = author.data?.metadata;
-  const displayName = metadata?.display_name ?? metadata?.name ?? (event ? genUserName(event.pubkey) : 'CITADEL WIRE');
-  const avatar = metadata?.picture;
+  const openAdjacentWire = useCallback((target: NostrEvent) => {
+    const relayListKey = CITADEL_FEED_RELAYS.join('|');
+    queryClient.setQueryData(['nostr', 'event', `utc:${target.created_at}`, target.pubkey, relayListKey], target);
+    queryClient.setQueryData(['nostr', 'event', getPostUtcSlug(target), target.pubkey, relayListKey], target);
+    queryClient.setQueryData(['nostr', 'event', getPostIdPrefix(target), target.pubkey, relayListKey], target);
+    queryClient.setQueryData(['nostr', 'event', target.id, target.pubkey, relayListKey], target);
+    navigate(encodePostPath(target), { state: { event: target, fromFeed: cameFromFeed } });
+  }, [queryClient, navigate, cameFromFeed]);
+
   const title = event ? getEventTitle(event) : 'CITADEL WIRE post';
   const postType = event ? getPostType(event) : 'standard';
-  const published = event ? format(new Date(event.created_at * 1000), 'MMMM d, yyyy · h:mm a') : '';
+  const metaHeader = useMemo(
+    () => (event ? extractWireMetaHeader(event.content) : null),
+    [event],
+  );
+  const readMinutes = useMemo(
+    () => (event ? estimateReadMinutes(event.content) : 1),
+    [event],
+  );
+  const publishedLocal = event ? format(new Date(event.created_at * 1000), 'MMM d, yyyy · h:mm a') : '';
+  const publishedUtc = event ? new Date(event.created_at * 1000).toUTCString() : '';
+  const supportsNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useSeoMeta({
     title: `${title} · CITADEL WIRE`,
@@ -156,7 +403,7 @@ export default function PostPage() {
     );
   }
 
-  if (isError || !event) {
+  if (isError || !event || !metaHeader) {
     return (
       <div className="min-h-screen bg-background safe-x">
         <PostDetailHeader />
@@ -182,105 +429,293 @@ export default function PostPage() {
   const zaps = engagement.data?.zaps ?? [];
   const likes = engagement.data?.likes ?? [];
   const reposts = engagement.data?.reposts ?? [];
+  const repostCount = quoteReposts.length + reposts.length;
+  const isSaved = savedIds.has(event.id);
+
+  const shareMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="More share options"
+          title="Share options"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-amber-400/50 hover:bg-muted/60"
+        >
+          <Share2 className="h-3.5 w-3.5" />
+          <span className="hidden xs:inline sm:inline">Share</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52 rounded-xl">
+        {supportsNativeShare && (
+          <DropdownMenuItem onClick={() => void handleNativeShare()} className="gap-2 text-xs">
+            <Share2 className="h-3.5 w-3.5 text-amber-400" />
+            <span>Share via…</span>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => void handleCopyLink()} className="gap-2 text-xs">
+          <Link2 className="h-3.5 w-3.5 text-sky-400" />
+          <span>Copy link</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => void handleShareScreenshot()}
+          disabled={shareState === 'generating'}
+          className="gap-2 text-xs"
+        >
+          <ImageDown className="h-3.5 w-3.5 text-emerald-400" />
+          <span>{shareState === 'generating' ? 'Generating image…' : 'Save share card (PNG)'}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void handleCopyText()} className="gap-2 text-xs">
+          <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>Copy post text</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => void handleCopyNevent()} className="gap-2 text-xs">
+          <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>Copy Nostr event ID</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild className="gap-2 text-xs">
+          <a href={`nostr:${eventNevent}`}>
+            <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <span>Open in Nostr app</span>
+          </a>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
     <div className="min-h-screen bg-background safe-x">
+      <ReadingProgressBar />
       <PostDetailHeader />
 
-      <main className="relative mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-8">
-        <div className="relative z-10 mb-4 flex items-center justify-between gap-2">
+      <main className="relative mx-auto w-full max-w-2xl pb-14 sm:px-6 sm:pt-5">
+        {/* Top toolbar: Back + quick Save / Copy Link / Image / Share menu */}
+        <div className="relative z-10 flex items-center justify-between gap-2 px-4 py-3 sm:px-0 sm:pt-0 sm:pb-3.5">
           <button
             type="button"
             onClick={handleBackToWire}
-            className="inline-flex items-center gap-2 rounded-full border border-border/50 bg-card/60 px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/30 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Back to wire
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
+            <span className="hidden sm:inline">to wire</span>
           </button>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => toggleSaved(event.id)}
-              aria-pressed={savedIds.has(event.id)}
+              aria-pressed={isSaved}
+              aria-label={isSaved ? 'Remove bookmark' : 'Save wire'}
+              title={isSaved ? 'Saved' : 'Save wire'}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition-colors',
-                savedIds.has(event.id)
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                isSaved
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
-                  : 'border-border/50 bg-card/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                  : 'border-border/60 bg-muted/30 text-foreground hover:bg-muted/60',
               )}
             >
-              <Bookmark className={cn('h-3.5 w-3.5', savedIds.has(event.id) && 'fill-current')} />
-              <span>{savedIds.has(event.id) ? 'Saved' : 'Save'}</span>
+              <Bookmark className={cn('h-3.5 w-3.5', isSaved && 'fill-current')} />
+              <span className="hidden sm:inline">{isSaved ? 'Saved' : 'Save'}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              aria-label="Copy link to post"
+              title="Copy link to post"
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                linkCopied
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                  : 'border-border/60 bg-muted/30 text-foreground hover:border-amber-400/50 hover:bg-muted/60',
+              )}
+            >
+              {linkCopied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+              <span>{linkCopied ? 'Copied' : 'Copy link'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => void handleShareScreenshot()}
               disabled={shareState === 'generating'}
-              aria-label="Download post screenshot"
-              title="Download watermarked screenshot for sharing"
-              className="inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-card/60 px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-amber-400/40 hover:bg-amber-400/10 hover:text-foreground disabled:opacity-60"
+              aria-label="Save shareable PNG image"
+              title="Download 2× shareable PNG card"
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60',
+                shareState === 'done'
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                  : 'border-border/60 bg-muted/30 text-foreground hover:border-amber-400/50 hover:bg-muted/60',
+              )}
             >
               {shareState === 'generating' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : shareState === 'done' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-300" />
+                <Check className="h-3.5 w-3.5" />
               ) : (
-                <Share2 className="h-3.5 w-3.5" />
+                <ImageDown className="h-3.5 w-3.5" />
               )}
-              <span>{shareState === 'done' ? 'Downloaded' : 'Share'}</span>
+              <span className="hidden sm:inline">{shareState === 'done' ? 'Saved' : 'Image'}</span>
             </button>
+
+            {shareMenu}
           </div>
         </div>
 
-        <article className="relative z-10 overflow-hidden rounded-[28px] border border-border/60 bg-card shadow-2xl shadow-black/20">
-          <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
-          <div className="p-5 sm:p-7">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <Avatar className="h-12 w-12 border border-amber-300/20 ring-4 ring-amber-300/5">
-                  <AvatarImage src={avatar} alt={displayName} />
-                  <AvatarFallback className="bg-amber-400/10 text-xs font-black text-amber-200">
-                    {displayName.slice(0, 2).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="min-w-0">
-                  <div className="truncate text-base font-black tracking-[-0.02em]">
-                    {displayName}
-                  </div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {published}
-                  </div>
-                </div>
-              </div>
+        {/* Article surface — full-width reading room on mobile, crisp bordered sheet on sm+ */}
+        <article className="relative z-10 overflow-hidden border-y border-border/50 bg-card/40 sm:rounded-2xl sm:border sm:border-border/60 sm:bg-card/80">
+          <div className={cn('h-[2px] w-full bg-gradient-to-r from-transparent to-transparent', POST_TYPE_TOP_RULE[postType])} />
 
-              <div className="flex items-center gap-2">
-                <span className={`text-xs font-black uppercase tracking-wide ${POST_TYPE_TEXT_STYLES[postType]}`}>
-                  {postType === 'standard' ? 'MAIN WIRE' : postType.replace('-', ' ').toUpperCase()}
+          <div className="px-4 py-4 sm:px-7 sm:py-6">
+            {/* Compact Editorial Dispatch Header */}
+            <div className="mb-4 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] text-muted-foreground">
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider',
+                    POST_TYPE_BADGE_STYLES[postType],
+                  )}
+                >
+                  {getPostTypeLabel(postType)}
                 </span>
 
+                <time
+                  dateTime={new Date(event.created_at * 1000).toISOString()}
+                  title={publishedUtc}
+                  className="font-medium text-muted-foreground"
+                >
+                  {publishedLocal}
+                </time>
+
+                {metaHeader.blockHeight && (
+                  <>
+                    <span className="text-muted-foreground/40">·</span>
+                    <span className="font-mono text-[10.5px] font-semibold text-muted-foreground tabular-nums">
+                      Block {metaHeader.blockHeight}
+                    </span>
+                  </>
+                )}
+
+                <span className="text-muted-foreground/40">·</span>
+                <span className="inline-flex items-center gap-1 text-muted-foreground/80">
+                  <Clock className="h-3 w-3 opacity-70" />
+                  {readMinutes} min read
+                </span>
               </div>
+
+              {metaHeader.marketTicks.length > 0 && (
+                <div
+                  aria-label="Market snapshot at publication"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border/50 bg-muted/30 px-3 py-1.5 text-[11px] tabular-nums"
+                >
+                  {metaHeader.marketTicks.map((tick, idx) => (
+                    <span key={`${tick.label}-${idx}`} className="inline-flex items-baseline gap-1">
+                      {tick.label && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                          {tick.label}
+                        </span>
+                      )}
+                      <span className="font-semibold text-foreground/90">{tick.value}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
+            {/* Article body */}
             <NoteContent
               event={event}
-              className="text-[17px] leading-8 text-foreground/95 sm:text-[18px]"
-              titleClassName={`font-black tracking-tight ${POST_TYPE_TEXT_STYLES[postType]}`}
+              contentOverride={metaHeader.hasExtractedHeader ? metaHeader.bodyContent : undefined}
+              className="post-detail-content text-[15px] sm:text-[15.5px] leading-[1.68] tracking-[-0.01em] text-foreground/95"
+              titleClassName={cn('font-black tracking-tight', POST_TYPE_TEXT_STYLES[postType])}
               editorWire={postType === 'editor-wire'}
               showMoreInfo
             />
 
-            <PostActionBar
-              event={event}
-              expanded
-              onComment={() => setReplyOpen(true)}
-              onActionSuccess={refreshEngagement}
-              className="mt-6 justify-around border-y border-border/40 py-3"
-            />
+            {/* Bottom Engagement + Quick Share Footer */}
+            <div className="mt-6 border-t border-border/50 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <PostActionBar
+                  event={event}
+                  expanded
+                  onComment={() => setReplyOpen(true)}
+                  onActionSuccess={refreshEngagement}
+                  className="justify-start gap-0.5 [&_button]:h-8 [&_button]:px-2 [&_button]:text-xs"
+                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLink()}
+                    className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-amber-400/50 hover:bg-muted/60 transition-colors"
+                  >
+                    {linkCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Link2 className="h-3 w-3" />}
+                    <span>{linkCopied ? 'Copied' : 'Copy link'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareScreenshot()}
+                    disabled={shareState === 'generating'}
+                    className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-amber-400/50 hover:bg-muted/60 transition-colors disabled:opacity-60"
+                  >
+                    {shareState === 'generating' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : shareState === 'done' ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <ImageDown className="h-3 w-3" />
+                    )}
+                    <span>Card</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </article>
 
+        {/* Previous / Next wire navigation */}
+        {(newer || older) && (
+          <nav
+            aria-label="Adjacent wires"
+            className="mt-4 grid grid-cols-1 gap-2 px-4 sm:grid-cols-2 sm:px-0"
+          >
+            {newer ? (
+              <button
+                type="button"
+                onClick={() => openAdjacentWire(newer)}
+                className="group flex flex-col items-start gap-1 rounded-xl border border-border/60 bg-card/80 px-3.5 py-2.5 text-left transition-colors hover:border-amber-400/40 hover:bg-muted/50"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-amber-400 transition-colors">
+                  <ArrowLeft className="h-3 w-3" />
+                  Newer · {getPostTypeLabel(getPostType(newer))}
+                </span>
+                <span className="line-clamp-1 text-xs font-semibold text-foreground/90 group-hover:text-foreground">
+                  {getWirePreviewHeadline(newer.content)}
+                </span>
+              </button>
+            ) : (
+              <div className="hidden sm:block" />
+            )}
+
+            {older && (
+              <button
+                type="button"
+                onClick={() => openAdjacentWire(older)}
+                className="group flex flex-col items-end gap-1 rounded-xl border border-border/60 bg-card/80 px-3.5 py-2.5 text-right transition-colors hover:border-amber-400/40 hover:bg-muted/50"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-amber-400 transition-colors">
+                  {getPostTypeLabel(getPostType(older))} · Older
+                  <ArrowRight className="h-3 w-3" />
+                </span>
+                <span className="line-clamp-1 text-xs font-semibold text-foreground/90 group-hover:text-foreground">
+                  {getWirePreviewHeadline(older.content)}
+                </span>
+              </button>
+            )}
+          </nav>
+        )}
+
         {replyOpen && (
-          <div className="relative z-10 mt-4">
+          <div className="relative z-10 mt-4 px-4 sm:px-0">
             <ReplyComposer
               root={event}
               onCancel={() => setReplyOpen(false)}
@@ -292,39 +727,75 @@ export default function PostPage() {
           </div>
         )}
 
-        {!user && <InlineAnonAccountPanel event={event} className="relative z-10 mt-4" />}
-        {isAnonAccount && <AnonAccountStatusPanel className="relative z-10 mt-4" />}
+        {/* Compact, theme-aware account bar */}
+        <div className="relative z-10 mt-4 px-4 sm:px-0">
+          {!user && <CompactAnonAccountBar eventNevent={eventNevent} />}
+          {isAnonAccount && <AnonAccountStatusPanel />}
+        </div>
 
-        <section className="relative z-10 mt-6">
+        {/* Discussion & Engagement tabs with inline counts */}
+        <section className="relative z-10 mt-5 px-4 sm:px-0">
           <Tabs defaultValue="replies" className="w-full">
-            <TabsList className="grid h-auto w-full grid-cols-4 rounded-2xl border border-border/50 bg-card/70 p-1 backdrop-blur">
-              <TabsTrigger value="replies" className="rounded-xl py-2 text-xs sm:text-sm">Replies</TabsTrigger>
-              <TabsTrigger value="likes" className="rounded-xl py-2 text-xs sm:text-sm">Likes</TabsTrigger>
-              <TabsTrigger value="reposts" className="rounded-xl py-2 text-xs sm:text-sm">Reposts</TabsTrigger>
-              <TabsTrigger value="zaps" className="rounded-xl py-2 text-xs sm:text-sm">Zaps</TabsTrigger>
+            <TabsList className="grid h-auto w-full grid-cols-4 rounded-xl border border-border/50 bg-muted/30 p-1">
+              <TabsTrigger value="replies" className="rounded-lg py-1.5 text-xs gap-1">
+                <span>Replies</span>
+                <span className="text-[10px] tabular-nums opacity-65">{replies.length}</span>
+              </TabsTrigger>
+              <TabsTrigger value="likes" className="rounded-lg py-1.5 text-xs gap-1">
+                <span>Likes</span>
+                <span className="text-[10px] tabular-nums opacity-65">{likes.length}</span>
+              </TabsTrigger>
+              <TabsTrigger value="reposts" className="rounded-lg py-1.5 text-xs gap-1">
+                <span>Reposts</span>
+                <span className="text-[10px] tabular-nums opacity-65">{repostCount}</span>
+              </TabsTrigger>
+              <TabsTrigger value="zaps" className="rounded-lg py-1.5 text-xs gap-1">
+                <span>Zaps</span>
+                <span className="text-[10px] tabular-nums opacity-65">{zaps.length}</span>
+              </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="replies" className="mt-4 space-y-4">
-              <ThreadRepliesSection replies={replies} />
+            <TabsContent value="replies" className="mt-3 space-y-2.5">
+              {replies.length > 0 ? (
+                replies.map((reply) => <MiniEventCard key={reply.id} event={reply} />)
+              ) : (
+                <div className="rounded-xl border border-dashed border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
+                  No replies yet. Start the discussion above.
+                </div>
+              )}
             </TabsContent>
 
-            <TabsContent value="likes" className="mt-4">
-              <EngagementCard title="People who liked this" empty="No likes found yet.">
-                {likes.map((like) => <MiniEventCard key={like.id} event={like} label="Like" />)}
-              </EngagementCard>
+            <TabsContent value="likes" className="mt-3 space-y-2.5">
+              {likes.length > 0 ? (
+                likes.map((like) => <MiniEventCard key={like.id} event={like} label="Like" />)
+              ) : (
+                <div className="rounded-xl border border-dashed border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
+                  No likes yet.
+                </div>
+              )}
             </TabsContent>
 
-            <TabsContent value="reposts" className="mt-4">
-              <EngagementCard title="Reposts and quotes" empty="No reposts found yet.">
-                {quoteReposts.map((quote) => <MiniEventCard key={quote.id} event={quote} label="Quote" />)}
-                {reposts.slice(0, 30).map((repost) => <MiniEventCard key={repost.id} event={repost} label="Repost" />)}
-              </EngagementCard>
+            <TabsContent value="reposts" className="mt-3 space-y-2.5">
+              {repostCount > 0 ? (
+                <>
+                  {quoteReposts.map((quote) => <MiniEventCard key={quote.id} event={quote} label="Quote" />)}
+                  {reposts.slice(0, 30).map((repost) => <MiniEventCard key={repost.id} event={repost} label="Repost" />)}
+                </>
+              ) : (
+                <div className="rounded-xl border border-dashed border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
+                  No reposts yet.
+                </div>
+              )}
             </TabsContent>
 
-            <TabsContent value="zaps" className="mt-4">
-              <EngagementCard title="Lightning zaps" empty="No zap receipts found yet.">
-                {zaps.map((zap) => <MiniEventCard key={zap.id} event={zap} label="Zap" />)}
-              </EngagementCard>
+            <TabsContent value="zaps" className="mt-3 space-y-2.5">
+              {zaps.length > 0 ? (
+                zaps.map((zap) => <MiniEventCard key={zap.id} event={zap} label="Zap" />)
+              ) : (
+                <div className="rounded-xl border border-dashed border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
+                  No Lightning zaps yet.
+                </div>
+              )}
             </TabsContent>
           </Tabs>
         </section>
@@ -333,7 +804,7 @@ export default function PostPage() {
   );
 }
 
-function AnonAccountStatusPanel({ className }: { className?: string }) {
+function AnonAccountStatusPanel() {
   const login = useLoginActions();
   const [copiedNsec, setCopiedNsec] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -341,7 +812,7 @@ function AnonAccountStatusPanel({ className }: { className?: string }) {
   const handleExportAccount = async () => {
     const nsec = localStorage.getItem(GUEST_NSEC_STORAGE_KEY);
     if (!nsec) {
-      setCopyError('No ANON ACCOUNT key was found in this browser.');
+      setCopyError('No anon key was found in this browser.');
       return;
     }
 
@@ -352,7 +823,7 @@ function AnonAccountStatusPanel({ className }: { className?: string }) {
       setTimeout(() => setCopiedNsec(false), 1800);
     } catch {
       setCopiedNsec(false);
-      setCopyError('Could not copy the ANON ACCOUNT key.');
+      setCopyError('Could not copy the anon key.');
     }
   };
 
@@ -363,73 +834,48 @@ function AnonAccountStatusPanel({ className }: { className?: string }) {
   };
 
   return (
-    <Card className={cn(
-      'overflow-hidden border-emerald-300/15 bg-emerald-300/[0.055] text-white shadow-xl shadow-emerald-500/5 backdrop-blur-xl',
-      className,
-    )}>
-      <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-300/20 bg-emerald-300/10">
-            <Shield className="h-5 w-5 text-emerald-200" />
-          </div>
-          <div>
-            <p className="text-[11px] font-black uppercase tracking-[0.22em] text-emerald-200/80">ANON ACCOUNT active</p>
-            <p className="mt-1 text-sm text-white/58">Signed in with a locally stored browser account.</p>
-            {copyError && <p className="mt-1 text-xs font-semibold text-red-200">{copyError}</p>}
-          </div>
+    <div className="flex flex-col gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Shield className="h-4 w-4 shrink-0 text-emerald-400" />
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-foreground">
+            Anon account active
+          </p>
+          <p className="text-[11px] text-muted-foreground truncate">
+            {copyError ?? 'Stored locally in this browser.'}
+          </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleExportAccount}
-            className="h-10 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 px-4 text-sm font-black text-emerald-100 hover:bg-emerald-300/15 hover:text-white"
-          >
-            {copiedNsec ? (
-              <>
-                <Check className="mr-1.5 h-4 w-4" />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy className="mr-1.5 h-4 w-4" />
-                Export account
-              </>
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleSignOut}
-            className="h-10 rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-black text-white/72 hover:bg-white/10 hover:text-white"
-          >
-            Sign out
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleExportAccount}
+          className="h-7 rounded-full px-3 text-[11px] font-semibold"
+        >
+          {copiedNsec ? <Check className="mr-1 h-3 w-3 text-emerald-400" /> : <Copy className="mr-1 h-3 w-3" />}
+          {copiedNsec ? 'Copied key' : 'Export key'}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={handleSignOut}
+          className="h-7 rounded-full px-2.5 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          Sign out
+        </Button>
+      </div>
+    </div>
   );
 }
 
-function InlineAnonAccountPanel({ event, className }: { event: NostrEvent; className?: string }) {
+function CompactAnonAccountBar({ eventNevent }: { eventNevent: string }) {
   const login = useLoginActions();
   const { mutateAsync: publishEvent } = useNostrPublish();
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [anonName, setAnonName] = useState<string | null>(null);
-  const [copiedEventId, setCopiedEventId] = useState(false);
-  const eventIdentifier = useMemo(() => nip19.neventEncode({ id: event.id, author: event.pubkey, relays: CITADEL_FEED_RELAYS }), [event.id, event.pubkey]);
-  const eventDeepLink = `nostr:${eventIdentifier}`;
-
-  const handleCopyEventId = async () => {
-    try {
-      await navigator.clipboard.writeText(eventIdentifier);
-      setCopiedEventId(true);
-      setTimeout(() => setCopiedEventId(false), 1800);
-    } catch {
-      setError('Could not copy the event ID.');
-    }
-  };
 
   const handleCreateAnonAccount = async () => {
     setIsCreating(true);
@@ -437,7 +883,6 @@ function InlineAnonAccountPanel({ event, className }: { event: NostrEvent; class
 
     try {
       const account = getOrCreateGuestAccount();
-      setAnonName(account.name);
       login.nsec(account.nsec);
 
       try {
@@ -454,100 +899,67 @@ function InlineAnonAccountPanel({ event, className }: { event: NostrEvent; class
         console.warn('ANON profile publish failed', profileError);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create an ANON ACCOUNT.');
+      setError(err instanceof Error ? err.message : 'Could not create an anon account.');
       setIsCreating(false);
     }
   };
 
   return (
-    <Card className={cn(
-      'overflow-hidden border-white/10 bg-[#080b12]/92 text-white shadow-2xl shadow-amber-500/10 backdrop-blur-2xl',
-      className,
-    )}>
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,rgba(245,158,11,0.22),transparent_35%),radial-gradient(circle_at_94%_24%,rgba(56,189,248,0.13),transparent_34%),linear-gradient(180deg,rgba(255,255,255,0.06),transparent_50%)]" />
-      <CardContent className="relative p-4 sm:p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-300/20 bg-amber-300/10 shadow-[0_0_40px_rgba(245,158,11,0.12)]">
-              <Shield className="h-5 w-5 text-amber-200" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-black uppercase tracking-[0.22em] text-amber-200/75">Join the signal</p>
-              <p className="mt-1 text-sm leading-6 text-white/72">
-                USE A PRIVATE ANON ACCOUNT:
-              </p>
-            </div>
+    <div className="rounded-xl border border-border/50 bg-muted/20 px-3.5 py-2.5">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Shield className="h-4 w-4 shrink-0 text-amber-400" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-foreground">
+              Reply, like, or zap on Nostr
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Use a 1-click browser anon account or{' '}
+              <a
+                href={PRIMAL_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                get a Nostr app
+              </a>
+              .
+            </p>
           </div>
+        </div>
 
+        <div className="flex items-center gap-1.5 shrink-0">
           <Button
             type="button"
+            size="sm"
             onClick={handleCreateAnonAccount}
             disabled={isCreating}
-            className="h-11 shrink-0 rounded-2xl bg-gradient-to-r from-emerald-300 to-amber-300 px-5 text-sm font-black text-black shadow-lg shadow-emerald-500/10 hover:from-emerald-200 hover:to-amber-200"
+            className="h-7 rounded-full px-3 text-[11px] font-bold"
           >
-            {isCreating ? 'Creating…' : 'CREATE ANON ACCOUNT'}
+            {isCreating ? 'Creating…' : 'Create Anon'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            asChild
+            className="h-7 rounded-full px-3 text-[11px] font-semibold"
+          >
+            <a href={`nostr:${eventNevent}`}>
+              Nostr
+              <ArrowUpRight className="ml-1 h-3 w-3" />
+            </a>
           </Button>
         </div>
+      </div>
 
-        {anonName && (
-          <div className="mt-4 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 px-3 py-2 text-xs font-semibold text-emerald-100">
-            <Check className="mr-1 inline h-3.5 w-3.5" />
-            {anonName}
-          </div>
-        )}
-
-        {error && (
-          <Alert className="mt-4 border-red-400/30 bg-red-500/10 text-red-100">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
-        <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/38">Open in any Nostr app</p>
-              <p className="mt-1 truncate font-mono text-[11px] text-white/58">{eventIdentifier}</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <a
-                href={eventDeepLink}
-                className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-white/72 hover:bg-white/10 hover:text-white"
-              >
-                Open
-              </a>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleCopyEventId}
-                className="rounded-xl border border-white/10 bg-white/[0.04] px-3 text-white/72 hover:bg-white/10 hover:text-white"
-              >
-                {copiedEventId ? <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-200" /> : <Copy className="mr-1.5 h-3.5 w-3.5" />}
-                {copiedEventId ? 'Copied' : 'Copy'}
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.035] px-3 py-2 text-[11px] font-medium leading-4 text-white/48 sm:flex-row sm:items-center sm:justify-between sm:text-xs">
-          <div className="flex items-center gap-2">
-            <Rabbit className="h-4 w-4 shrink-0 text-amber-200/70" />
-            <span>ANON ACCOUNT keys live only in this browser. Clear browser storage and they are gone.</span>
-            <Sparkles className="hidden h-4 w-4 shrink-0 text-sky-200/70 sm:block" />
-          </div>
-          <a
-            href={PRIMAL_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1.5 font-bold text-amber-200 underline underline-offset-4 hover:text-amber-100"
-          >
-            Need a Nostr app?
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </a>
-        </div>
-      </CardContent>
-    </Card>
+      {error && (
+        <Alert className="mt-2.5 border-destructive/40 bg-destructive/10 py-2 text-xs">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }
 
@@ -557,77 +969,27 @@ function PostDetailHeader() {
 
   return (
     <header className="sticky top-0 z-50 safe-top border-b border-border/40 bg-background/95 md:bg-background/85 md:backdrop-blur-md">
-      <div className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 items-center justify-between gap-3">
-          <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2 text-sm font-black tracking-[-0.02em] hover:opacity-80">
-            <Avatar className="h-8 w-8 shrink-0 ring-2 ring-border/40">
+      <div className="mx-auto flex max-w-2xl flex-col gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2 text-xs sm:text-sm font-black tracking-[-0.02em] hover:opacity-80">
+            <Avatar className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 ring-2 ring-border/40">
               {metadata?.picture ? (
                 <AvatarImage src={metadata.picture} alt={metadata.display_name ?? metadata.name ?? 'CITADEL WIRE'} />
               ) : null}
               <AvatarFallback className="text-[10px] font-bold bg-primary text-primary-foreground">CW</AvatarFallback>
             </Avatar>
-            <span className="hidden xs:inline sm:inline">CITADEL WIRE</span>
+            <span>CITADEL WIRE</span>
           </Link>
-          <DonateButton />
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <RssButton />
+            <PostThemeToggle />
+            <DonateButton />
+          </div>
         </div>
         <div className="min-w-0 overflow-x-auto pb-0.5 scrollbar-none">
           <TickerBar live={false} />
         </div>
       </div>
     </header>
-  );
-}
-
-function ThreadRepliesSection({ replies }: { replies: NostrEvent[] }) {
-  return (
-    <Card className="border-border/50 bg-card/70">
-      <CardHeader>
-        <CardTitle className="flex items-center justify-between gap-3 text-lg">
-          <span className="flex items-center gap-2">
-            <Radio className="h-4 w-4 text-amber-300" />
-            Replies
-          </span>
-          <span className="rounded-full border border-border/50 bg-muted/30 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-            {replies.length}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {replies.length > 0 ? (
-          <div className="space-y-3">
-            {replies.map((reply) => <MiniEventCard key={reply.id} event={reply} />)}
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-border/60 p-8 text-center text-sm text-muted-foreground">
-            No replies yet.
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function EngagementCard({ title, empty, children }: { title: string; empty: string; children: React.ReactNode }) {
-  const items = Array.isArray(children) ? children.filter(Boolean) : children;
-  const hasItems = Array.isArray(items) ? items.length > 0 : Boolean(items);
-
-  return (
-    <Card className="border-border/50 bg-card/70">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Radio className="h-4 w-4 text-amber-300" />
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {hasItems ? (
-          <div className="space-y-3">{items}</div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-border/60 p-8 text-center text-sm text-muted-foreground">
-            {empty}
-          </div>
-        )}
-      </CardContent>
-    </Card>
   );
 }

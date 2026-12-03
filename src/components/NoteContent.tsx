@@ -5,6 +5,8 @@ import { getSectionHeadingText, isWireTitleLine, parseLabeledBullet } from '@/li
 
 interface NoteContentProps {
   event: NostrEvent;
+  /** Optional preprocessed content (e.g. with extracted wire header lines stripped on PostPage). */
+  contentOverride?: string;
   className?: string;
   showMoreInfo?: boolean;
   titleClassName?: string;
@@ -438,17 +440,21 @@ function applySearchHighlight(html: string, query: string): string {
 /** Parses content of text note events with smart formatting. */
 export const NoteContent = memo(function NoteContent({
   event,
+  contentOverride,
   className,
   showMoreInfo = false,
   titleClassName,
   editorWire = false,
   highlightQuery,
 }: NoteContentProps) {
+  const effectiveContent = contentOverride ?? event.content;
+
   const html = useMemo(() => {
-    const cacheKey = `${event.id}|${showMoreInfo ? 1 : 0}|${editorWire ? 1 : 0}|${titleClassName ?? ''}`;
-    const baseHtml = getCachedRenderedHtml(cacheKey, event.content, showMoreInfo, titleClassName, editorWire);
+    const hasOverride = contentOverride !== undefined ? 1 : 0;
+    const cacheKey = `${event.id}|${hasOverride}|${showMoreInfo ? 1 : 0}|${editorWire ? 1 : 0}|${titleClassName ?? ''}`;
+    const baseHtml = getCachedRenderedHtml(cacheKey, effectiveContent, showMoreInfo, titleClassName, editorWire);
     return highlightQuery ? applySearchHighlight(baseHtml, highlightQuery) : baseHtml;
-  }, [event.id, event.content, showMoreInfo, titleClassName, editorWire, highlightQuery]);
+  }, [event.id, contentOverride, effectiveContent, showMoreInfo, titleClassName, editorWire, highlightQuery]);
 
   return (
     <div

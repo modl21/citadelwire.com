@@ -124,3 +124,126 @@ export function parseLabeledBullet(text: string): LabeledBullet | null {
 
   return { label, body };
 }
+
+export interface WireMarketTick {
+  label: string;
+  value: string;
+}
+
+export interface WireMetaHeader {
+  blockHeight: string | null;
+  utcLabel: string | null;
+  marketTicks: WireMarketTick[];
+  /** Post body with leading wire metadata / market snapshot header lines removed. */
+  bodyContent: string;
+  hasExtractedHeader: boolean;
+}
+
+const WIRE_META_LINE_RE =
+  /^(?:(?:morning|daily|weekly|forward|editor|code|live)\s*wire\b|\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*utc\b)/i;
+
+const MARKET_LABEL_SHORT: Record<string, string> = {
+  BITCOIN: 'BTC',
+  'S&P 500': 'SPX',
+  'US 10Y': '10Y',
+  GOLD: 'GOLD',
+  OIL: 'OIL',
+};
+
+function parseMarketSnapshotLine(line: string): WireMarketTick[] {
+  return line
+    .split('|')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const match = part.match(/^([A-Z0-9&.\s]+?)\s+([$\d.,%+-]+)$/);
+      if (!match) return { label: '', value: part };
+      const rawLabel = match[1].trim().toUpperCase();
+      return {
+        label: MARKET_LABEL_SHORT[rawLabel] ?? rawLabel,
+        value: match[2].trim(),
+      };
+    });
+}
+
+/**
+ * Extract leading wire metadata (`EDITOR WIRE | 2026-12-03 | BLOCK 978657`) and
+ * market snapshot (`BITCOIN $51,520 | GOLD $3,756 | ...`) lines for rich dispatch
+ * headers on PostPage without duplicating them inside the body.
+ */
+export function extractWireMetaHeader(content: string): WireMetaHeader {
+  const lines = content.split('\n');
+  let cursor = 0;
+
+  while (cursor < lines.length && !lines[cursor].trim()) cursor++;
+
+  let blockHeight: string | null = null;
+  let utcLabel: string | null = null;
+  let marketTicks: WireMarketTick[] = [];
+  let extractedAny = false;
+
+  if (cursor < lines.length) {
+    const first = lines[cursor].trim();
+    if (WIRE_META_LINE_RE.test(first)) {
+      extractedAny = true;
+      const blockMatch = first.match(/\bBLOCK\s+([\d,]+)\b/i);
+      if (blockMatch) {
+        const numeric = Number.parseInt(blockMatch[1].replace(/,/g, ''), 10);
+        blockHeight = Number.isFinite(numeric) ? numeric.toLocaleString('en-US') : blockMatch[1];
+      }
+      const utcMatch = first.match(/\b(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}\s*UTC)?)\b/i);
+      if (utcMatch) utcLabel = utcMatch[1];
+      cursor++;
+      while (cursor < lines.length && !lines[cursor].trim()) cursor++;
+    }
+  }
+
+  if (cursor < lines.length) {
+    const next = lines[cursor].trim();
+    if (/^bitcoin\s*\$/i.test(next)) {
+      extractedAny = true;
+      marketTicks = parseMarketSnapshotLine(next);
+      cursor++;
+      while (cursor < lines.length && !lines[cursor].trim()) cursor++;
+    }
+  }
+
+  const remaining = lines.slice(cursor).join('\n').trim();
+
+  return {
+    blockHeight,
+    utcLabel,
+    marketTicks,
+    bodyContent: extractedAny && remaining ? remaining : content,
+    hasExtractedHeader: extractedAny && Boolean(remaining),
+  };
+}
+
+/** Estimate reading time in minutes (minimum 1 min). */
+export function estimateReadMinutes(content: string): number {
+  const words = content
+    .replace(/https?:\/\/\S+/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1, Math.round(words / 220));
+}
+
+/** Extract a concise human-readable preview title for Previous/Next wire navigation. */
+export function getWirePreviewHeadline(content: string): string {
+  const { bodyContent } = extractWireMetaHeader(content);
+  const lines = bodyContent.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (getSectionHeadingText(trimmed, i, lines)) continue;
+    const cleaned = trimmed
+      .replace(/^\d+[.)]\s*/, '')
+      .replace(/^[-•–]\s*/, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .trim();
+    if (!cleaned) continue;
+    return cleaned.length > 74 ? `${cleaned.slice(0, 71).trim()}…` : cleaned;
+  }
+  return 'CITADEL WIRE';
+}
