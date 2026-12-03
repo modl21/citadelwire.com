@@ -38,6 +38,9 @@ const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', '
 
 function escapeXml(str) {
   return String(str)
+    // Remove XML 1.0 illegal control chars and lone UTF-16 surrogates so resvg never fails to parse SVG
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -93,22 +96,25 @@ function wrapLines(text, maxWidthPx, fontSizePx, maxLines, boldFactor = 1.04) {
     if (current) {
       lines.push(current);
       if (lines.length === maxLines) {
-        // Append ellipsis to last line cleanly
+        // Append ellipsis to last line cleanly (code-point safe for emojis)
         let last = lines[maxLines - 1];
-        while (last.length > 4 && estimateWidthPx(`${last}…`, fontSizePx, boldFactor) > maxWidthPx) {
-          last = last.replace(/\s+\S*$/, '') || last.slice(0, -1);
+        while (Array.from(last).length > 4 && estimateWidthPx(`${last}…`, fontSizePx, boldFactor) > maxWidthPx) {
+          const trimmedWord = last.replace(/\s+\S*$/, '');
+          last = trimmedWord !== last && trimmedWord.length > 0
+            ? trimmedWord
+            : Array.from(last).slice(0, -1).join('');
         }
         lines[maxLines - 1] = `${last.replace(/[.,;:\-–—]+$/, '')}…`;
         return lines;
       }
       current = word;
     } else {
-      // Single very long word
-      let cut = word;
-      while (cut.length > 4 && estimateWidthPx(`${cut}…`, fontSizePx, boldFactor) > maxWidthPx) {
-        cut = cut.slice(0, -1);
+      // Single very long word (code-point safe)
+      let chars = Array.from(word);
+      while (chars.length > 4 && estimateWidthPx(`${chars.join('')}…`, fontSizePx, boldFactor) > maxWidthPx) {
+        chars = chars.slice(0, -1);
       }
-      lines.push(`${cut}…`);
+      lines.push(`${chars.join('')}…`);
       if (lines.length === maxLines) return lines;
       current = '';
     }
@@ -228,7 +234,7 @@ function renderCardShell({ palette, metaText, bodySvg, marketTicks }) {
   <rect x="0" y="0" width="${OG_WIDTH}" height="6" fill="url(#topBar)"/>
 
   <!-- Top bar: Edition badge + timestamp/block | Brand wordmark -->
-  <rect x="64" y="46" width="${badgeW}" height="32" rx="16" fill="${palette.badgeBg}" stroke="${palette.badgeBorder}" stroke-width="1.2"/>
+  <rect x="64" y="46" width="${badgeW}" height="32" rx="16" fill="${palette.accent}" fill-opacity="0.16" stroke="${palette.accent}" stroke-opacity="0.45" stroke-width="1.2"/>
   <text x="${64 + 17}" y="67" font-family="Inter" font-size="14" font-weight="800" fill="${palette.badgeText}" letter-spacing="1.1">${escapeXml(badgeText)}</text>
 
   <text x="${64 + badgeW + 18}" y="67" font-family="Inter" font-size="16" font-weight="600" fill="#8e9ab0">${escapeXml(metaText)}</text>
@@ -431,15 +437,20 @@ export async function renderOgSvgToPng(svg) {
   const Resvg = await getResvgConstructor();
   if (!Resvg) return null;
 
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: OG_WIDTH },
-    font: {
-      fontFiles: FONT_FILES,
-      loadSystemFonts: FONT_FILES.length === 0,
-      defaultFontFamily: 'Inter',
-    },
-  });
+  try {
+    const resvg = new Resvg(svg, {
+      fitTo: { mode: 'width', value: OG_WIDTH },
+      font: {
+        fontFiles: FONT_FILES,
+        loadSystemFonts: FONT_FILES.length === 0,
+        defaultFontFamily: 'Inter',
+      },
+    });
 
-  const rendered = resvg.render();
-  return rendered.asPng();
+    const rendered = resvg.render();
+    return rendered.asPng();
+  } catch (err) {
+    console.warn('OG PNG render failed, falling back to default image:', err?.message ?? err);
+    return null;
+  }
 }
