@@ -18,10 +18,10 @@ interface RecurringWireSlot {
 const RECURRING_WIRE_SLOTS: RecurringWireSlot[] = [
   {
     type: 'MORNING WIRE',
-    weekdays: [2, 3, 4, 5], // Tue–Fri (skips Mondays for Forward Wire, and skips weekends)
+    weekdays: [0, 2, 3, 4, 5, 6], // Tue–Sun (skips Mondays for Forward Wire at 11:15 UTC)
     hour: 12,
     minute: 30,
-    scheduleLabel: 'Tue–Fri 12:30 UTC',
+    scheduleLabel: 'Tue–Sun 12:30 UTC (Sat/Sun cover 24/7 crypto, geopolitics, weekend deadlines & Sun futures open)',
     accentClassName: 'text-amber-300',
   },
   {
@@ -51,7 +51,7 @@ const RECURRING_WIRE_SLOTS: RecurringWireSlot[] = [
 
 const HOUR_SPECIAL_NOTES: Record<number, string> = {
   11: 'Forward Wire (Mon 11:15 UTC)',
-  12: 'Morning Wire (Tue–Fri 12:30 UTC)',
+  12: 'Morning Wire (Tue–Sun 12:30 UTC · skips Mon; Sat/Sun cover 24/7 BTC/crypto, geopolitics, weekend deadlines & Sun futures open)',
   21: 'Daily Wire (21:30 UTC) · Weekly Wire (Fri 21:45 UTC)',
 };
 

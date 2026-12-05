@@ -87,7 +87,7 @@ const FEED_DEFINITIONS = [
   {
     path: 'feed/morning.xml',
     title: 'CITADEL WIRE — Morning Wire',
-    description: 'Morning Wire briefings (Tuesday–Friday at 12:30 UTC).',
+    description: 'Morning Wire briefings (Tuesday–Sunday at 12:30 UTC; skips Mondays for Forward Wire). Weekend editions cover 24/7 Bitcoin/crypto tape, active geopolitical developments, weekend diplomatic deadlines, and Sunday evening futures open.',
     types: new Set(['morning-wire']),
     maxItems: 50,
   },

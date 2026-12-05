@@ -50,7 +50,7 @@ const EDITION_FEEDS: RssFeedOption[] = [
   {
     id: 'morning',
     label: 'MORNING WIRE',
-    description: 'Tue–Fri at 12:30 UTC',
+    description: 'Tue–Sun at 12:30 UTC (skips Mon · Sat/Sun: 24/7 crypto, geopolitics & Sun futures)',
     path: '/feed/morning.xml',
     accentClassName: 'text-amber-300',
   },

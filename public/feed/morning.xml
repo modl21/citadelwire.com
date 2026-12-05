@@ -4,7 +4,7 @@
   <channel>
     <title>CITADEL WIRE — Morning Wire</title>
     <link>https://citadelwire.com</link>
-    <description>Morning Wire briefings (Tuesday–Friday at 12:30 UTC).</description>
+    <description>Morning Wire briefings (Tuesday–Sunday at 12:30 UTC; skips Mondays for Forward Wire). Weekend editions cover 24/7 Bitcoin/crypto tape, active geopolitical developments, weekend diplomatic deadlines, and Sunday evening futures open.</description>
     <language>en</language>
     <ttl>15</ttl>
     <sy:updatePeriod>hourly</sy:updatePeriod>

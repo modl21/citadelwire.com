@@ -234,7 +234,7 @@ const POST_TYPE_FILTERS: {
   { type: 'standard', label: 'MAIN WIRE', shortLabel: 'Main', urlSlug: 'main', description: '120+ global sources', accentClassName: 'text-zinc-200' },
   { type: 'editor-wire', label: 'EDITOR WIRE', shortLabel: 'Editor', urlSlug: 'editor', description: 'Hand-picked by the editor', accentClassName: 'text-cyan-300' },
   { type: 'code-wire', label: 'CODE WIRE', shortLabel: 'Code', urlSlug: 'code', description: '400+ open source projects', accentClassName: 'text-emerald-300' },
-  { type: 'morning-wire', label: 'MORNING WIRE', shortLabel: 'Morning', urlSlug: 'morning', description: 'Tue–Fri at 12:30 UTC', accentClassName: 'text-amber-300' },
+  { type: 'morning-wire', label: 'MORNING WIRE', shortLabel: 'Morning', urlSlug: 'morning', description: 'Tue–Sun at 12:30 UTC · Sat/Sun: 24/7 crypto, geopolitics, deadlines & Sun futures', accentClassName: 'text-amber-300' },
   { type: 'daily-wire', label: 'DAILY WIRE', shortLabel: 'Daily', urlSlug: 'daily', description: 'Daily at 21:30 UTC', accentClassName: 'text-orange-300' },
   { type: 'weekly-wire', label: 'WEEKLY WIRE', shortLabel: 'Weekly', urlSlug: 'weekly', description: 'Fridays at 21:45 UTC', accentClassName: 'text-purple-300' },
   { type: 'forward-wire', label: 'FORWARD WIRE', shortLabel: 'Forward', urlSlug: 'forward', description: 'Mondays at 11:15 UTC', accentClassName: 'text-rose-300' },
@@ -729,7 +729,7 @@ const Index = () => {
           <main>
             {(() => {
               const filterMenuBody = (
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   {POST_TYPE_FILTERS.map(({ type, label, description, accentClassName }) => {
                     const isActive = !savedOnly && visiblePostTypes.has(type);
                     const isSoloed = !savedOnly && visiblePostTypes.size === 1 && visiblePostTypes.has(type);
@@ -761,7 +761,7 @@ const Index = () => {
                             <div className={`text-xs font-bold tracking-tight ${accentClassName}`}>
                               {label}
                             </div>
-                            <div className="text-[11px] text-muted-foreground truncate">
+                            <div className="text-[11px] text-muted-foreground leading-snug">
                               {description}
                             </div>
                           </div>
