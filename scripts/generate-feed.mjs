@@ -32,6 +32,7 @@ const SITE_URL = 'https://citadelwire.com';
 const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
 const OG_IMAGE = `${SITE_URL}/og-default.png`;
 const OG_CARD_LIMIT = 250;
+const MAX_CACHED_POST_DIRS = 600;
 const RELAYS = [
   'wss://premium.primal.net',
   'wss://relay.ditto.pub',
@@ -1125,18 +1126,38 @@ function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
 
 async function writeBrandOgImages() {
   let rendered = 0;
-  const defaultPng = await renderOgSvgToPng(buildDefaultOgSvg());
-  if (defaultPng) {
-    writeFileSync(resolve(PUBLIC_DIR, 'og-default.png'), defaultPng);
-    rendered++;
+  const defaultPath = resolve(PUBLIC_DIR, 'og-default.png');
+  if (!existsSync(defaultPath)) {
+    const defaultPng = await renderOgSvgToPng(buildDefaultOgSvg());
+    if (defaultPng) {
+      writeFileSync(defaultPath, defaultPng);
+      rendered++;
+    }
   }
-  const donatePng = await renderOgSvgToPng(buildDonateOgSvg());
-  if (donatePng) {
-    writeFileSync(resolve(PUBLIC_DIR, 'og-donate.png'), donatePng);
-    rendered++;
+  const donatePath = resolve(PUBLIC_DIR, 'og-donate.png');
+  if (!existsSync(donatePath)) {
+    const donatePng = await renderOgSvgToPng(buildDonateOgSvg());
+    if (donatePng) {
+      writeFileSync(donatePath, donatePng);
+      rendered++;
+    }
   }
   if (rendered > 0) {
     console.log(`Rendered ${rendered} brand 1200x630 OG images (og-default.png, og-donate.png)`);
+  }
+}
+
+function pruneOldCachedPostDirs() {
+  const postsDir = resolve(PUBLIC_DIR, 'posts');
+  if (!existsSync(postsDir)) return;
+  const slugs = readdirSync(postsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => b.localeCompare(a));
+
+  if (slugs.length <= MAX_CACHED_POST_DIRS) return;
+  for (const staleSlug of slugs.slice(MAX_CACHED_POST_DIRS)) {
+    rmSync(resolve(postsDir, staleSlug), { recursive: true, force: true });
   }
 }
 
@@ -1312,6 +1333,7 @@ async function main() {
 
   const existingSlugs = getExistingPostSlugs();
   const generatedSlugs = await writePostPreviewPages(preparedEntries);
+  pruneOldCachedPostDirs();
   syncPublicFeedsToDist();
   syncPostPreviewPagesToDist(preparedEntries, [...existingSlugs, ...generatedSlugs]);
 

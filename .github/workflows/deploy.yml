@@ -4,17 +4,24 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '*/15 * * * *'  # Every 15 minutes
+    - cron: '*/15 * * * *'  # Fallback refresh when no bot dispatch occurs
   workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Optional trigger reason (e.g. morning-wire, daily-wire, editor-wire, main-wire)'
+        required: false
+        default: 'manual'
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
+# Never cancel an active Pages deploy mid-flight; GitHub automatically collapses
+# multiple queued triggers into a single follow-up run.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -25,8 +32,18 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      - name: Restore cached OG preview cards
+        uses: actions/cache@v4
+        with:
+          path: |
+            public/posts
+            public/og-default.png
+            public/og-donate.png
+          key: og-cards-${{ hashFiles('scripts/og-card.mjs', 'scripts/fonts/*') }}-${{ github.run_id }}
+          restore-keys: |
+            og-cards-${{ hashFiles('scripts/og-card.mjs', 'scripts/fonts/*') }}-
       - run: npm ci
-      - run: npm run build
+      - run: npm run build:ci
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
