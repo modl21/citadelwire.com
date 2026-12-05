@@ -33,6 +33,11 @@ const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2c
 const OG_IMAGE = `${SITE_URL}/og-default.png`;
 const OG_CARD_LIMIT = 250;
 const MAX_CACHED_POST_DIRS = 600;
+const LATEST_SNAPSHOT_LIMIT = 100;
+const EXPECTED_EVENT_ID_RAW = (process.env.EXPECTED_EVENT_ID || '').trim().toLowerCase();
+const EXPECTED_EVENT_ID = /^[0-9a-f]{64}$/.test(EXPECTED_EVENT_ID_RAW) ? EXPECTED_EVENT_ID_RAW : '';
+const EXPECTED_EVENT_MAX_RETRIES = 4;
+const EXPECTED_EVENT_RETRY_DELAY_MS = 3500;
 const RELAYS = [
   'wss://premium.primal.net',
   'wss://relay.ditto.pub',
@@ -875,6 +880,10 @@ function parsePostsFromExistingFeed() {
     .filter((event) => event.id && event.created_at > 0 && event.content);
 }
 
+function sleep(ms) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
 async function fetchPosts() {
   const filter = {
     kinds: [1],
@@ -888,17 +897,94 @@ async function fetchPosts() {
 
   const seen = new Set();
   const all = [];
-  for (const events of results) {
-    for (const event of events) {
-      if (event && event.kind === 1 && event.pubkey === CITADEL_PUBKEY && !seen.has(event.id)) {
-        seen.add(event.id);
-        all.push(event);
+  const collectEvents = (eventLists) => {
+    for (const events of eventLists) {
+      for (const event of events) {
+        if (event && event.kind === 1 && event.pubkey === CITADEL_PUBKEY && !seen.has(event.id)) {
+          seen.add(event.id);
+          all.push(event);
+        }
       }
+    }
+  };
+  collectEvents(results);
+
+  // If the publishing bot supplied an expected event_id, wait briefly until
+  // at least one relay indexes it so the deploy never misses the brand-new post.
+  if (EXPECTED_EVENT_ID && !seen.has(EXPECTED_EVENT_ID)) {
+    console.log(`Waiting for expected event ${EXPECTED_EVENT_ID.slice(0, 12)}… to appear on relays`);
+    for (let attempt = 1; attempt <= EXPECTED_EVENT_MAX_RETRIES; attempt++) {
+      await sleep(EXPECTED_EVENT_RETRY_DELAY_MS);
+      const targeted = await Promise.all(
+        RELAYS.map((url) =>
+          queryRelay(url, { kinds: [1], ids: [EXPECTED_EVENT_ID], limit: 1 }).catch(() => []),
+        ),
+      );
+      collectEvents(targeted);
+      if (seen.has(EXPECTED_EVENT_ID)) {
+        console.log(`Expected event ${EXPECTED_EVENT_ID.slice(0, 12)}… found on retry ${attempt}`);
+        break;
+      }
+    }
+    if (!seen.has(EXPECTED_EVENT_ID)) {
+      console.warn(`Expected event ${EXPECTED_EVENT_ID.slice(0, 12)}… did not appear after ${EXPECTED_EVENT_MAX_RETRIES} retries; continuing with ${all.length} fetched posts`);
     }
   }
 
   const sorted = all.sort((a, b) => b.created_at - a.created_at);
   return sorted.length > 0 ? sorted : parsePostsFromExistingFeed();
+}
+
+function buildSitemapXml(entries) {
+  const latestLastMod = entries.length > 0
+    ? toIsoDate(entries[0].event.created_at)
+    : new Date().toISOString();
+
+  const staticUrls = [
+    `  <url>\n    <loc>${SITE_URL}/</loc>\n    <lastmod>${latestLastMod}</lastmod>\n    <changefreq>hourly</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+    `  <url>\n    <loc>${SITE_URL}/donate</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.6</priority>\n  </url>`,
+  ];
+
+  const highPriorityTypes = new Set(['morning-wire', 'daily-wire', 'weekly-wire', 'forward-wire', 'editor-wire']);
+  const postUrls = entries.map(({ event, postType, postUrl }) => {
+    const priority = highPriorityTypes.has(postType) ? '0.8' : '0.6';
+    return `  <url>\n    <loc>${escapeXml(postUrl)}</loc>\n    <lastmod>${toIsoDate(event.created_at)}</lastmod>\n    <priority>${priority}</priority>\n  </url>`;
+  });
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${[...staticUrls, ...postUrls].join('\n')}
+</urlset>
+`;
+}
+
+function writeLatestFeedSnapshot(posts) {
+  const signedPosts = posts
+    .filter((event) =>
+      event &&
+      typeof event.id === 'string' &&
+      typeof event.pubkey === 'string' &&
+      typeof event.created_at === 'number' &&
+      typeof event.kind === 'number' &&
+      Array.isArray(event.tags) &&
+      typeof event.content === 'string' &&
+      typeof event.sig === 'string' &&
+      event.sig.length > 0,
+    )
+    .slice(0, LATEST_SNAPSHOT_LIMIT)
+    .map(({ id, pubkey, created_at, kind, tags, content, sig }) => ({
+      id,
+      pubkey,
+      created_at,
+      kind,
+      tags,
+      content,
+      sig,
+    }));
+
+  if (signedPosts.length === 0) return;
+  writeFileSync(resolve(PUBLIC_DIR, 'latest-feed.json'), JSON.stringify(signedPosts), 'utf-8');
+  console.log(`Wrote public/latest-feed.json (${signedPosts.length} signed events)`);
 }
 
 function buildRSS(entries, { title, description, selfUrl }) {
@@ -1214,7 +1300,16 @@ function getExistingPostSlugs() {
 function syncPublicFeedsToDist() {
   if (!existsSync(DIST_DIR)) return;
 
-  for (const topLevelFile of ['feed.xml', 'feed.json', 'feed.xsl', 'og-default.png', 'og-donate.png', 'boot-guard.js']) {
+  for (const topLevelFile of [
+    'feed.xml',
+    'feed.json',
+    'feed.xsl',
+    'latest-feed.json',
+    'sitemap.xml',
+    'og-default.png',
+    'og-donate.png',
+    'boot-guard.js',
+  ]) {
     const src = resolve(PUBLIC_DIR, topLevelFile);
     if (existsSync(src)) {
       copyFileSync(src, resolve(DIST_DIR, topLevelFile));
@@ -1330,6 +1425,10 @@ async function main() {
 
     console.log(`Wrote public/${def.path} (${matching.length} items)${def.jsonPath ? ` + public/${def.jsonPath}` : ''}`);
   }
+
+  writeLatestFeedSnapshot(posts);
+  writeFileSync(resolve(PUBLIC_DIR, 'sitemap.xml'), buildSitemapXml(preparedEntries), 'utf-8');
+  console.log(`Wrote public/sitemap.xml (${preparedEntries.length + 2} URLs)`);
 
   const existingSlugs = getExistingPostSlugs();
   const generatedSlugs = await writePostPreviewPages(preparedEntries);

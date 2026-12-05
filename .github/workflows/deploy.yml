@@ -11,6 +11,10 @@ on:
         description: 'Optional trigger reason (e.g. morning-wire, daily-wire, editor-wire, main-wire)'
         required: false
         default: 'manual'
+      event_id:
+        description: 'Optional 64-char hex Nostr event ID to wait for before generating feeds & OG cards'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -44,6 +48,8 @@ jobs:
             og-cards-${{ hashFiles('scripts/og-card.mjs', 'scripts/fonts/*') }}-
       - run: npm ci
       - run: npm run build:ci
+        env:
+          EXPECTED_EVENT_ID: ${{ github.event.inputs.event_id || '' }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

@@ -134,6 +134,41 @@ function mergeFeedPosts(...sources: NostrEvent[][]): NostrEvent[] {
     .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
 }
 
+function isValidSnapshotEvent(item: unknown): item is NostrEvent {
+  if (!item || typeof item !== 'object') return false;
+  const candidate = item as Partial<NostrEvent>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.pubkey === CITADEL_PUBKEY &&
+    typeof candidate.created_at === 'number' &&
+    candidate.kind === 1 &&
+    Array.isArray(candidate.tags) &&
+    typeof candidate.content === 'string' &&
+    typeof candidate.sig === 'string'
+  );
+}
+
+/**
+ * Fetch the CDN-hosted static feed snapshot (/latest-feed.json) generated on
+ * every deploy. Gives first-time visitors instant paint over plain HTTPS and
+ * keeps the feed readable on networks that block Nostr WebSockets.
+ */
+async function fetchStaticFeedSnapshot(parentSignal?: AbortSignal): Promise<NostrEvent[]> {
+  try {
+    const timeoutSignal = AbortSignal.timeout(3000);
+    const signal = parentSignal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([parentSignal, timeoutSignal])
+      : timeoutSignal;
+    const res = await fetch('/latest-feed.json', { signal });
+    if (!res.ok) return [];
+    const data: unknown = await res.json();
+    if (!Array.isArray(data)) return [];
+    return data.filter(isValidSnapshotEvent);
+  } catch {
+    return [];
+  }
+}
+
 export function useCitadelFeed() {
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
@@ -147,31 +182,43 @@ export function useCitadelFeed() {
   const query = useQuery<NostrEvent[]>({
     queryKey: FEED_QUERY_KEY,
     queryFn: async ({ signal }) => {
-      const [storedPosts, cachedState] = await Promise.all([
+      const [storedPosts, cachedState, snapshotPosts] = await Promise.all([
         readCachedCitadelPosts(),
         readCachedCitadelFeedState(),
+        fetchStaticFeedSnapshot(signal),
       ]);
       signal.throwIfAborted();
-      const cachedPosts = mergeFeedPosts(storedPosts);
+      const cachedPosts = mergeFeedPosts(storedPosts, snapshotPosts);
       hasFullHistoryRef.current = cachedState?.hasFullHistory === true;
 
-      // Show the local cache immediately, while the same query syncs with relays.
+      // Show IndexedDB + static CDN snapshot immediately while syncing live relays.
       if (cachedPosts.length && !queryClient.getQueryData(FEED_QUERY_KEY)) {
         queryClient.setQueryData(FEED_QUERY_KEY, cachedPosts);
       }
       const newestCachedAt = cachedPosts[0]?.created_at;
       const shouldIncrementalSync = typeof newestCachedAt === 'number' && hasFullHistoryRef.current;
-      const events = await relayGroup.query([
-        {
-          kinds: [1],
-          authors: [CITADEL_PUBKEY],
-          // Include the boundary second so simultaneous posts cannot be missed.
-          ...(shouldIncrementalSync
-            ? { since: newestCachedAt, limit: CITADEL_RELAY_PAGE_SIZE }
-            : { limit: CITADEL_RELAY_PAGE_SIZE }),
-        },
-      ], { signal });
-      hasFullHistoryRef.current = true;
+
+      let events: NostrEvent[] = [];
+      try {
+        events = await relayGroup.query([
+          {
+            kinds: [1],
+            authors: [CITADEL_PUBKEY],
+            // Include the boundary second so simultaneous posts cannot be missed.
+            ...(shouldIncrementalSync
+              ? { since: newestCachedAt, limit: CITADEL_RELAY_PAGE_SIZE }
+              : { limit: CITADEL_RELAY_PAGE_SIZE }),
+          },
+        ], { signal });
+        hasFullHistoryRef.current = true;
+      } catch (error) {
+        // If relays fail or WebSockets are blocked, still serve the static/cached feed cleanly.
+        if (cachedPosts.length > 0) {
+          console.warn('Nostr relay sync failed; serving cached/static feed snapshot', error);
+          return mergeFeedPosts(cachedPosts, queryClient.getQueryData<NostrEvent[]>(FEED_QUERY_KEY) ?? []);
+        }
+        throw error;
+      }
 
       // Keep any live events that arrived while the historical query was running.
       return mergeFeedPosts(cachedPosts, events, queryClient.getQueryData<NostrEvent[]>(FEED_QUERY_KEY) ?? []);
