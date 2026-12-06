@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { CITADEL_FEED_RELAYS, CITADEL_PUBKEY } from '@/hooks/useCitadelFeed';
+import { findEventInStaticArchive } from '@/lib/archiveClient';
 
 declare global {
   interface Window {
@@ -210,6 +211,19 @@ export function useNostrEvent(pointer: PostPointer | null, initialEvent?: NostrE
       if (pointer.author) {
         filter.authors = [pointer.author];
       }
+
+      const staticLookupPromise = (!pointer.author || pointer.author === CITADEL_PUBKEY)
+        ? findEventInStaticArchive({
+          id: pointer.id,
+          idPrefix: pointer.idPrefix,
+          createdAt: pointer.createdAt,
+        }).catch(() => null)
+        : Promise.resolve(null);
+
+      // Fast path: if the static CDN archive resolves with the signed event,
+      // return it immediately without waiting for Nostr relay WebSockets.
+      const staticEvent = await staticLookupPromise;
+      if (staticEvent) return staticEvent;
 
       try {
         const events = await relayGroup.query([filter], { signal: AbortSignal.timeout(10000) });

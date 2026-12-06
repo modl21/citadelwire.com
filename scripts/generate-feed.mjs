@@ -18,6 +18,7 @@ import {
   OG_WIDTH,
   renderOgSvgToPng,
 } from './og-card.mjs';
+import { prefetchWidgets } from './prefetch-widgets.mjs';
 
 // Polyfill WebSocket for Node
 globalThis.WebSocket = WebSocket;
@@ -25,6 +26,7 @@ globalThis.WebSocket = WebSocket;
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = resolve(__dirname, '..');
 const PUBLIC_DIR = resolve(ROOT_DIR, 'public');
+const ARCHIVE_DIR = resolve(PUBLIC_DIR, 'archive');
 const DIST_DIR = resolve(ROOT_DIR, 'dist');
 
 const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d5860430bcb97c';
@@ -935,6 +937,185 @@ async function fetchPosts() {
   return sorted.length > 0 ? sorted : parsePostsFromExistingFeed();
 }
 
+function isValidSignedNostrEvent(event) {
+  return Boolean(
+    event &&
+    typeof event.id === 'string' &&
+    event.pubkey === CITADEL_PUBKEY &&
+    typeof event.created_at === 'number' &&
+    event.created_at > 0 &&
+    event.kind === 1 &&
+    Array.isArray(event.tags) &&
+    typeof event.content === 'string' &&
+    typeof event.sig === 'string' &&
+    event.sig.length > 0,
+  );
+}
+
+function getUtcMonthKey(unixSeconds) {
+  const d = new Date(unixSeconds * 1000);
+  return `${d.getUTCFullYear()}-${padUtcPart(d.getUTCMonth() + 1)}`;
+}
+
+function readExistingArchivePosts() {
+  if (!existsSync(ARCHIVE_DIR)) return [];
+  const eventsById = new Map();
+  const files = readdirSync(ARCHIVE_DIR).filter((name) => /^\d{4}-\d{2}\.json$/.test(name));
+
+  for (const file of files) {
+    try {
+      const parsed = JSON.parse(readFileSync(resolve(ARCHIVE_DIR, file), 'utf-8'));
+      if (!Array.isArray(parsed)) continue;
+      for (const event of parsed) {
+        if (isValidSignedNostrEvent(event)) {
+          eventsById.set(event.id, event);
+        }
+      }
+    } catch (err) {
+      console.warn(`Could not read archive shard ${file}:`, err?.message ?? err);
+    }
+  }
+
+  return Array.from(eventsById.values()).sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+}
+
+/**
+ * Paginate backwards through relays until all historical CITADEL WIRE posts
+ * are collected (used automatically on first archive creation or via --backfill).
+ */
+async function fetchFullRelayBackfill(seedEvents) {
+  const byId = new Map();
+  for (const ev of seedEvents) {
+    if (isValidSignedNostrEvent(ev)) byId.set(ev.id, ev);
+  }
+
+  let oldestTs = seedEvents.length > 0
+    ? Math.min(...seedEvents.map((e) => e.created_at))
+    : Math.floor(Date.now() / 1000);
+
+  const MAX_BACKFILL_PAGES = 40;
+  console.log(`Starting full historical archive backfill from ${new Date(oldestTs * 1000).toISOString()}…`);
+
+  for (let page = 1; page <= MAX_BACKFILL_PAGES; page++) {
+    const results = await Promise.all(
+      RELAYS.map((url) =>
+        queryRelay(url, {
+          kinds: [1],
+          authors: [CITADEL_PUBKEY],
+          until: oldestTs - 1,
+          limit: RELAY_FETCH_LIMIT,
+        }).catch(() => []),
+      ),
+    );
+
+    let added = 0;
+    let pageOldest = oldestTs;
+    for (const batch of results) {
+      for (const ev of batch) {
+        if (!isValidSignedNostrEvent(ev)) continue;
+        if (!byId.has(ev.id)) {
+          byId.set(ev.id, ev);
+          added++;
+        }
+        if (ev.created_at < pageOldest) pageOldest = ev.created_at;
+      }
+    }
+
+    console.log(`Backfill page ${page}: +${added} posts (total ${byId.size})`);
+    if (added === 0 || pageOldest >= oldestTs) break;
+    oldestTs = pageOldest;
+    await sleep(300);
+  }
+
+  return Array.from(byId.values()).sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+}
+
+function updateMonthlyArchive(allPosts) {
+  mkdirSync(ARCHIVE_DIR, { recursive: true });
+
+  const signed = allPosts
+    .filter(isValidSignedNostrEvent)
+    .map(({ id, pubkey, created_at, kind, tags, content, sig }) => ({
+      id,
+      pubkey,
+      created_at,
+      kind,
+      tags,
+      content,
+      sig,
+    }))
+    .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+
+  const byMonth = new Map();
+  for (const event of signed) {
+    const month = getUtcMonthKey(event.created_at);
+    const list = byMonth.get(month);
+    if (list) list.push(event);
+    else byMonth.set(month, [event]);
+  }
+
+  const sortedMonths = Array.from(byMonth.keys()).sort((a, b) => b.localeCompare(a));
+  const monthMeta = [];
+  let updatedShards = 0;
+
+  for (const month of sortedMonths) {
+    const monthEvents = byMonth.get(month);
+    const shardPath = resolve(ARCHIVE_DIR, `${month}.json`);
+    const nextJson = JSON.stringify(monthEvents);
+    const existingJson = existsSync(shardPath) ? readFileSync(shardPath, 'utf-8') : null;
+    if (existingJson !== nextJson) {
+      writeFileSync(shardPath, nextJson, 'utf-8');
+      updatedShards++;
+    }
+
+    monthMeta.push({
+      month,
+      count: monthEvents.length,
+      newest: monthEvents[0].created_at,
+      oldest: monthEvents[monthEvents.length - 1].created_at,
+      file: `/archive/${month}.json`,
+    });
+  }
+
+  const indexPayload = {
+    version: 1,
+    updatedAt: Date.now(),
+    totalPosts: signed.length,
+    months: monthMeta,
+  };
+  writeFileSync(resolve(ARCHIVE_DIR, 'index.json'), JSON.stringify(indexPayload, null, 2), 'utf-8');
+
+  // Compact full-history search index so the browser can search 100% of archived wires in <10ms
+  const searchEntries = signed.map((event) => {
+    const postType = getPostType(event);
+    const typeLabel = postType === 'standard' ? 'main wire' : postType.replace('-', ' ');
+    const title = getFeedItemTitle(event, postType);
+    const snippet = getFeedItemSummary(event, postType);
+    const normalizedText = `${event.content.replace(/https?:\/\/\S+/g, ' ')} ${typeLabel}`
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .slice(0, 720);
+
+    return {
+      id: event.id,
+      slug: getPostUtcSlug(event),
+      created_at: event.created_at,
+      type: postType,
+      month: getUtcMonthKey(event.created_at),
+      title,
+      snippet: truncate(snippet, 160),
+      text: normalizedText,
+    };
+  });
+  writeFileSync(resolve(ARCHIVE_DIR, 'search-index.json'), JSON.stringify(searchEntries), 'utf-8');
+
+  console.log(
+    `Updated archive: ${signed.length} total posts across ${sortedMonths.length} months (${updatedShards} shard${updatedShards === 1 ? '' : 's'} written)`,
+  );
+  return signed;
+}
+
 function buildSitemapXml(entries) {
   const latestLastMod = entries.length > 0
     ? toIsoDate(entries[0].event.created_at)
@@ -1305,6 +1486,8 @@ function syncPublicFeedsToDist() {
     'feed.json',
     'feed.xsl',
     'latest-feed.json',
+    'podcasts.json',
+    'polymarkets.json',
     'sitemap.xml',
     'og-default.png',
     'og-donate.png',
@@ -1316,12 +1499,14 @@ function syncPublicFeedsToDist() {
     }
   }
 
-  const publicFeedDir = resolve(PUBLIC_DIR, 'feed');
-  if (existsSync(publicFeedDir)) {
-    const distFeedDir = resolve(DIST_DIR, 'feed');
-    mkdirSync(distFeedDir, { recursive: true });
-    for (const file of readdirSync(publicFeedDir)) {
-      copyFileSync(resolve(publicFeedDir, file), resolve(distFeedDir, file));
+  for (const dirName of ['feed', 'archive']) {
+    const publicSubDir = resolve(PUBLIC_DIR, dirName);
+    if (existsSync(publicSubDir)) {
+      const distSubDir = resolve(DIST_DIR, dirName);
+      mkdirSync(distSubDir, { recursive: true });
+      for (const file of readdirSync(publicSubDir)) {
+        copyFileSync(resolve(publicSubDir, file), resolve(distSubDir, file));
+      }
     }
   }
 }
@@ -1371,22 +1556,48 @@ function syncPostPreviewPagesToDist(entries = [], extraSlugs = []) {
 
 async function main() {
   const syncOnly = process.argv.includes('--sync-only');
+  const forceBackfill =
+    process.argv.includes('--backfill') ||
+    process.env.BACKFILL_ARCHIVE === 'true';
 
   if (syncOnly) {
     const existingSlugs = getExistingPostSlugs();
     syncPublicFeedsToDist();
     syncPostPreviewPagesToDist([], existingSlugs);
-    console.log(`Synced generated feeds, OG images, and ${existingSlugs.length} post previews into dist/`);
+    console.log(`Synced generated feeds, archive, widgets, OG images, and ${existingSlugs.length} post previews into dist/`);
     return;
   }
 
+  const existingArchivePosts = readExistingArchivePosts();
+  const needsInitialBackfill = existingArchivePosts.length === 0;
+
   await writeBrandOgImages();
 
-  console.log('Fetching posts from Nostr relays...');
-  const posts = await fetchPosts();
-  console.log(`Fetched ${posts.length} posts`);
+  console.log('Fetching posts from Nostr relays & prefetching widgets...');
+  const [recentPosts] = await Promise.all([
+    fetchPosts(),
+    prefetchWidgets(PUBLIC_DIR),
+  ]);
+  console.log(`Fetched ${recentPosts.length} recent posts (existing archive: ${existingArchivePosts.length})`);
 
-  const preparedEntries = posts.map((event) => {
+  let mergedPosts;
+  if (forceBackfill || needsInitialBackfill) {
+    const seed = [...recentPosts, ...existingArchivePosts];
+    mergedPosts = await fetchFullRelayBackfill(seed);
+  } else {
+    const byId = new Map();
+    for (const ev of existingArchivePosts) byId.set(ev.id, ev);
+    for (const ev of recentPosts) {
+      if (isValidSignedNostrEvent(ev)) byId.set(ev.id, ev);
+    }
+    mergedPosts = Array.from(byId.values()).sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+  }
+
+  const archivedPosts = updateMonthlyArchive(mergedPosts);
+  const posts = archivedPosts.length > 0 ? archivedPosts : recentPosts;
+  const recentWindowPosts = posts.slice(0, RELAY_FETCH_LIMIT);
+
+  const preparedEntries = recentWindowPosts.map((event) => {
     const postType = getPostType(event);
     return {
       event,

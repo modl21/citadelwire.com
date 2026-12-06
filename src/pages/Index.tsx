@@ -1,6 +1,7 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
+import { format } from 'date-fns';
 import { useInView } from 'react-intersection-observer';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
@@ -21,6 +22,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { useTheme } from '@/hooks/useTheme';
 import { useIsMobile, useMediaQuery } from '@/hooks/useIsMobile';
 import { useSavedWires } from '@/hooks/useSavedWires';
+import { fetchArchiveSearchIndex, type ArchiveSearchEntry } from '@/lib/archiveClient';
 
 const BTCSidebarCharts = lazy(() =>
   import('@/components/SidebarCharts').then((module) => ({ default: module.BTCSidebarCharts })),
@@ -464,6 +466,20 @@ const Index = () => {
   }, [newestPostTs]);
 
   const normalizedSearchQuery = useDeferredValue(searchQuery.trim().toLowerCase());
+  const [archiveSearchIndex, setArchiveSearchIndex] = useState<ArchiveSearchEntry[] | null>(null);
+
+  // Lazily fetch the permanent full-history search index only when the user searches.
+  useEffect(() => {
+    if (normalizedSearchQuery.length < 2 || savedOnly || archiveSearchIndex !== null) return;
+    let cancelled = false;
+    void fetchArchiveSearchIndex().then((entries) => {
+      if (!cancelled) setArchiveSearchIndex(entries);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [normalizedSearchQuery, savedOnly, archiveSearchIndex]);
+
   const searchIndex = useMemo(
     () => visiblePosts.map((post) => {
       const type = getPostType(post);
@@ -483,6 +499,27 @@ const Index = () => {
       }),
     [searchIndex, visiblePostTypes, normalizedSearchQuery, savedOnly, savedIds],
   );
+
+  // Additional full-history matches from /archive/search-index.json beyond the loaded feed window
+  const archiveSearchMatches = useMemo(() => {
+    if (savedOnly || normalizedSearchQuery.length < 2 || !archiveSearchIndex || archiveSearchIndex.length === 0) {
+      return [];
+    }
+    const loadedIds = new Set(visiblePosts.map((p) => p.id));
+    const matches: ArchiveSearchEntry[] = [];
+    for (const entry of archiveSearchIndex) {
+      if (loadedIds.has(entry.id)) continue;
+      if (entry.type !== 'live-wire' && !visiblePostTypes.has(entry.type)) continue;
+      if (!entry.text.includes(normalizedSearchQuery) && !entry.title.toLowerCase().includes(normalizedSearchQuery)) {
+        continue;
+      }
+      matches.push(entry);
+      if (matches.length >= 40) break;
+    }
+    return matches;
+  }, [savedOnly, normalizedSearchQuery, archiveSearchIndex, visiblePosts, visiblePostTypes]);
+
+  const totalSearchMatches = filteredEntries.length + archiveSearchMatches.length;
 
   // Sync active search/filter state to URL query params for shareable links
   useEffect(() => {
@@ -838,7 +875,7 @@ const Index = () => {
                       />
                       {normalizedSearchQuery && (
                         <span className="shrink-0 text-[10px] font-semibold tabular-nums text-amber-400/90">
-                          {filteredEntries.length} {filteredEntries.length === 1 ? 'match' : 'matches'}
+                          {totalSearchMatches} {totalSearchMatches === 1 ? 'match' : 'matches'}
                         </span>
                       )}
                       {searchQuery && (
@@ -966,7 +1003,7 @@ const Index = () => {
                 </button>
               </div>
             ) : visiblePosts.length > 0 ? (
-              renderedEntries.length > 0 ? (
+              renderedEntries.length > 0 || archiveSearchMatches.length > 0 ? (
                 <div>
                   {renderedEntries.map(({ post, type }, index) => (
                     <Fragment key={post.id}>
@@ -1000,6 +1037,44 @@ const Index = () => {
                         Show more wires ({filteredEntries.length - renderedEntries.length} remaining)
                       </button>
                     </div>
+                  )}
+                  {archiveSearchMatches.length > 0 && (
+                    <section className="border-t border-border/50 px-4 py-5 sm:px-6">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400/90">
+                          Older Archive Matches ({archiveSearchMatches.length})
+                        </span>
+                        <span className="text-[10px] text-muted-foreground/60">
+                          From permanent archive
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {archiveSearchMatches.map((entry) => (
+                          <Link
+                            key={entry.id}
+                            to={`/posts/${entry.slug}`}
+                            className="block rounded-xl border border-border/50 bg-muted/20 px-3.5 py-2.5 transition-colors hover:border-amber-400/40 hover:bg-muted/40"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                              <span className="font-bold uppercase tracking-wider text-amber-300">
+                                {entry.type === 'standard' ? 'MAIN WIRE' : entry.type.replace('-', ' ').toUpperCase()}
+                              </span>
+                              <span className="tabular-nums">
+                                {format(new Date(entry.created_at * 1000), 'MMM d, yyyy')}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs font-bold text-foreground leading-snug">
+                              {entry.title}
+                            </p>
+                            {entry.snippet && (
+                              <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">
+                                {entry.snippet}
+                              </p>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    </section>
                   )}
                   {!hasMoreToRender && !savedOnly && hasMoreOlder && (
                     <div className="py-6 px-4 text-center border-t border-border/30">

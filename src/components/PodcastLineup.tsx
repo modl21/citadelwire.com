@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Headphones } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { useRSSEpisode, type RSSEpisode } from '@/hooks/useRSSEpisode';
@@ -191,12 +192,58 @@ const PODCASTS: PodcastConfig[] = [
 // remaining shows wait briefly until the browser is idle (or the user expands)
 // so 20+ RSS fetches don't contend with the initial news feed render.
 const PRIORITY_PODCAST_COUNT = 6;
+const STATIC_PODCASTS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+interface StaticPodcastsPayload {
+  updatedAt: number;
+  episodes: Record<string, RSSEpisode>;
+}
+
+function useStaticPodcastsSnapshot(enabled: boolean) {
+  return useQuery<StaticPodcastsPayload | null>({
+    queryKey: ['static-podcasts-snapshot'],
+    enabled,
+    queryFn: async ({ signal }) => {
+      try {
+        const res = await fetch('/podcasts.json', {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+        });
+        if (!res.ok) return null;
+        const data: unknown = await res.json();
+        if (!data || typeof data !== 'object') return null;
+        const payload = data as Partial<StaticPodcastsPayload>;
+        if (
+          typeof payload.updatedAt === 'number' &&
+          Date.now() - payload.updatedAt <= STATIC_PODCASTS_MAX_AGE_MS &&
+          payload.episodes &&
+          typeof payload.episodes === 'object' &&
+          Object.keys(payload.episodes).length > 0
+        ) {
+          return {
+            updatedAt: payload.updatedAt,
+            episodes: payload.episodes,
+          };
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    staleTime: 15 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 0,
+    refetchOnMount: false,
+  });
+}
 
 interface PodcastShowPlayerProps {
   config: PodcastConfig;
   onVisibilityChange: (id: string, visible: boolean) => void;
   preloadMetadata: boolean;
   fetchEnabled: boolean;
+  /** When static /podcasts.json is fresh, use its pre-fetched episode (or null if show has no recent ep). */
+  staticMode: boolean;
+  staticEpisode?: RSSEpisode | null;
 }
 
 const PodcastShowPlayer = memo(function PodcastShowPlayer({
@@ -204,15 +251,24 @@ const PodcastShowPlayer = memo(function PodcastShowPlayer({
   onVisibilityChange,
   preloadMetadata,
   fetchEnabled,
+  staticMode,
+  staticEpisode,
 }: PodcastShowPlayerProps) {
-  const { data: episode, isLoading } = useRSSEpisode(config.feedUrl, config.predicate, config.id, fetchEnabled);
-  const isVisible = !fetchEnabled || isLoading || Boolean(episode);
+  const { data: liveEpisode, isLoading: liveLoading } = useRSSEpisode(
+    config.feedUrl,
+    config.predicate,
+    config.id,
+    !staticMode && fetchEnabled,
+  );
+  const episode = staticMode ? (staticEpisode ?? null) : (liveEpisode ?? null);
+  const isLoading = staticMode ? false : liveLoading;
+  const isVisible = (!staticMode && !fetchEnabled) || isLoading || Boolean(episode);
 
   useEffect(() => {
     onVisibilityChange(config.id, isVisible);
   }, [config.id, isVisible, onVisibilityChange]);
 
-  if (!fetchEnabled || isLoading) {
+  if ((!staticMode && !fetchEnabled) || isLoading) {
     return (
       <div className="px-4 sm:px-6 py-1.5">
         <AudioPlayerSkeleton />
@@ -230,7 +286,7 @@ const PodcastShowPlayer = memo(function PodcastShowPlayer({
     <div className="px-4 sm:px-6 py-1.5">
       <AudioPlayer
         label={config.label}
-        title={config.titleTransform ? config.titleTransform(episode.title) : episode.title}
+        title={staticMode ? episode.title : (config.titleTransform ? config.titleTransform(episode.title) : episode.title)}
         mp3Url={episode.mp3Url}
         timeLabel={timeLabel}
         allEpisodesUrl={config.allEpisodesUrl}
@@ -247,6 +303,9 @@ export const PodcastLineup = memo(function PodcastLineup() {
   const [collapsed, setCollapsed] = useLocalStorage<boolean>('citadel-wire:section-collapsed:podcasts', false);
   const [deferredReady, setDeferredReady] = useState(false);
   const [visibleIds, setVisibleIds] = useState<Set<string>>(() => new Set(PODCASTS.map(({ id }) => id)));
+  const staticSnapshot = useStaticPodcastsSnapshot(!collapsed);
+  const hasFreshStaticSnapshot = Boolean(staticSnapshot.data);
+  const snapshotResolved = !staticSnapshot.isPending;
 
   useEffect(() => {
     if (collapsed) return;
@@ -315,7 +374,7 @@ export const PodcastLineup = memo(function PodcastLineup() {
         {PODCASTS.map((config, index) => {
           const hiddenBehindToggle = hiddenPodcastIds.has(config.id);
           const showMoreToggle = hiddenCount > 0 && config.id === firstHiddenPodcastId;
-          const fetchEnabled = !collapsed && (index < PRIORITY_PODCAST_COUNT || deferredReady || expanded);
+          const fetchEnabled = !collapsed && snapshotResolved && !hasFreshStaticSnapshot && (index < PRIORITY_PODCAST_COUNT || deferredReady || expanded);
 
           return (
             <div key={config.id}>
@@ -338,6 +397,8 @@ export const PodcastLineup = memo(function PodcastLineup() {
                   onVisibilityChange={setPodcastVisibility}
                   preloadMetadata={!collapsed && (expanded || !hiddenBehindToggle)}
                   fetchEnabled={fetchEnabled}
+                  staticMode={hasFreshStaticSnapshot}
+                  staticEpisode={staticSnapshot.data?.episodes[config.id] ?? null}
                 />
               </div>
             </div>

@@ -15,9 +15,14 @@ on:
         description: 'Optional 64-char hex Nostr event ID to wait for before generating feeds & OG cards'
         required: false
         default: ''
+      backfill:
+        description: 'Force a full historical relay backfill into the archive branch'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -36,6 +41,16 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      - name: Restore permanent archive shards from archive branch
+        run: |
+          if git ls-remote --exit-code --heads origin archive >/dev/null 2>&1; then
+            git fetch --depth=1 origin archive
+            mkdir -p public/archive
+            git archive origin/archive | tar -x -C public/archive
+            echo "Restored existing monthly archive shards from origin/archive"
+          else
+            echo "No origin/archive branch yet — initial full historical backfill will run"
+          fi
       - name: Restore cached OG preview cards
         uses: actions/cache@v4
         with:
@@ -50,6 +65,36 @@ jobs:
       - run: npm run build:ci
         env:
           EXPECTED_EVENT_ID: ${{ github.event.inputs.event_id || '' }}
+          BACKFILL_ARCHIVE: ${{ github.event.inputs.backfill || 'false' }}
+      - name: Persist updated archive shards to archive branch
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f public/archive/index.json ]; then
+            echo "No archive generated; skipping archive branch update"
+            exit 0
+          fi
+          rm -rf /tmp/archive-repo
+          if git ls-remote --exit-code --heads origin archive >/dev/null 2>&1; then
+            git clone --depth=1 --branch archive "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/archive-repo
+          else
+            mkdir -p /tmp/archive-repo
+            git -C /tmp/archive-repo init
+            git -C /tmp/archive-repo checkout --orphan archive
+            git -C /tmp/archive-repo remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+          cp -f public/archive/*.json /tmp/archive-repo/
+          git -C /tmp/archive-repo config user.name "citadelwire-bot"
+          git -C /tmp/archive-repo config user.email "bot@citadelwire.com"
+          git -C /tmp/archive-repo add -A
+          if ! git -C /tmp/archive-repo diff --cached --quiet; then
+            git -C /tmp/archive-repo commit -m "Update wire archive ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git -C /tmp/archive-repo push origin HEAD:archive
+            echo "Pushed updated archive shards to origin/archive"
+          else
+            echo "Archive unchanged; skipping push"
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

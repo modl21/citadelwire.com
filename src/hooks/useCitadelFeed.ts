@@ -3,6 +3,7 @@ import { useNostr } from '@nostrify/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { readCachedCitadelFeedState, readCachedCitadelPosts, writeCachedCitadelPosts } from '@/lib/citadelFeedStore';
+import { fetchArchiveIndex, fetchArchiveMonth } from '@/lib/archiveClient';
 
 /** The pubkey for CITADEL WIRE */
 export const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d5860430bcb97c';
@@ -235,19 +236,39 @@ export function useCitadelFeed() {
     const oldest = current[current.length - 1];
     if (!oldest) return 0;
 
-    const events = await relayGroup.query([
-      {
-        kinds: [1],
-        authors: [CITADEL_PUBKEY],
-        until: oldest.created_at - 1,
-        limit: CITADEL_RELAY_PAGE_SIZE,
-      },
-    ], { signal: signal ?? AbortSignal.timeout(8000) });
+    let relayEvents: NostrEvent[] = [];
+    try {
+      relayEvents = await relayGroup.query([
+        {
+          kinds: [1],
+          authors: [CITADEL_PUBKEY],
+          until: oldest.created_at - 1,
+          limit: CITADEL_RELAY_PAGE_SIZE,
+        },
+      ], { signal: signal ?? AbortSignal.timeout(8000) });
+    } catch {
+      relayEvents = [];
+    }
+
+    if (signal?.aborted) return 0;
+
+    // Also pull from static monthly archive shards if relays returned nothing
+    // (or pruned older history, or WebSockets are blocked on this network).
+    let archiveEvents: NostrEvent[] = [];
+    if (relayEvents.length === 0) {
+      const archiveIndex = await fetchArchiveIndex();
+      if (archiveIndex && archiveIndex.months.length > 0) {
+        const candidateMonth = archiveIndex.months.find((m) => m.oldest < oldest.created_at);
+        if (candidateMonth) {
+          archiveEvents = await fetchArchiveMonth(candidateMonth.month);
+        }
+      }
+    }
 
     if (signal?.aborted) return 0;
 
     const latest = queryClient.getQueryData<NostrEvent[]>(FEED_QUERY_KEY) ?? current;
-    const merged = mergeFeedPosts(latest, events);
+    const merged = mergeFeedPosts(latest, relayEvents, archiveEvents);
     const addedCount = merged.length - latest.length;
 
     if (addedCount > 0) {

@@ -304,7 +304,36 @@ async function fetchFromGammaAPI(useProxy: boolean): Promise<ParsedMarket[]> {
   return parsed;
 }
 
+const STATIC_POLYMARKET_MAX_AGE_MS = 45 * 60 * 1000;
+
+async function fetchStaticPolymarkets(): Promise<ParsedMarket[] | null> {
+  try {
+    const res = await fetch('/polymarkets.json', { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    if (!data || typeof data !== 'object') return null;
+    const payload = data as { updatedAt?: number; markets?: unknown };
+    if (
+      typeof payload.updatedAt === 'number' &&
+      Date.now() - payload.updatedAt <= STATIC_POLYMARKET_MAX_AGE_MS &&
+      Array.isArray(payload.markets) &&
+      payload.markets.length > 0
+    ) {
+      return payload.markets as ParsedMarket[];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchPolymarkets(): Promise<ParsedMarket[]> {
+  // Prefer the build-time CDN snapshot (/polymarkets.json) for instant zero-CORS load
+  const staticMarkets = await fetchStaticPolymarkets();
+  if (staticMarkets && staticMarkets.length > 0) {
+    return staticMarkets;
+  }
+
   // Try direct fetch first (gamma API may allow CORS)
   try {
     const result = await fetchFromGammaAPI(false);
