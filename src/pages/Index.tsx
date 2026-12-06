@@ -180,16 +180,32 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
   );
 });
 
+function formatCompactUtcTime(date: Date): string {
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm} UTC`;
+}
+
 /** Compact mobile schedule toggle pill — expands the full 24h schedule & countdowns on tap. */
 const MobileScheduleStrip = memo(function MobileScheduleStrip() {
   const [open, setOpen] = useState(false);
-  const [minsLeft, setMinsLeft] = useState(() => 60 - new Date().getUTCMinutes());
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    const update = () => setMinsLeft(60 - new Date().getUTCMinutes());
-    const id = setInterval(update, 30 * 1000);
-    return () => clearInterval(id);
+    const update = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNow(new Date());
+    };
+    const id = setInterval(update, 15 * 1000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', update);
+    };
   }, []);
+
+  const minsLeft = 60 - now.getUTCMinutes();
+  const utcClock = formatCompactUtcTime(now);
 
   return (
     <div className="sm:hidden border-b border-border/30 bg-background/60">
@@ -198,13 +214,15 @@ const MobileScheduleStrip = memo(function MobileScheduleStrip() {
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground/80 hover:text-foreground transition-colors"
+          className="inline-flex min-w-0 items-center gap-1.5 text-[10px] font-semibold text-muted-foreground/80 hover:text-foreground transition-colors"
         >
-          <Clock className="h-3 w-3 text-sky-400" />
-          <span className="uppercase tracking-wider">Schedule</span>
+          <Clock className="h-3 w-3 shrink-0 text-sky-400" />
+          <span className="uppercase tracking-wider shrink-0">Schedule</span>
           <span className="text-muted-foreground/40">·</span>
-          <span className="tabular-nums text-sky-400">Next wire in {minsLeft}m</span>
-          <ChevronDown className={`h-3 w-3 text-muted-foreground/60 transition-transform ${open ? 'rotate-180' : ''}`} />
+          <span className="tabular-nums text-sky-400 whitespace-nowrap">Next wire in {minsLeft}m</span>
+          <span className="text-muted-foreground/40">·</span>
+          <span className="tabular-nums text-foreground/85 whitespace-nowrap">{utcClock}</span>
+          <ChevronDown className={`h-3 w-3 shrink-0 text-muted-foreground/60 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
         <button
           type="button"
