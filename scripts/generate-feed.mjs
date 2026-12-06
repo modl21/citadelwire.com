@@ -1091,11 +1091,12 @@ function updateMonthlyArchive(allPosts) {
     const typeLabel = postType === 'standard' ? 'main wire' : postType.replace('-', ' ');
     const title = getFeedItemTitle(event, postType);
     const snippet = getFeedItemSummary(event, postType);
-    const normalizedText = `${event.content.replace(/https?:\/\/\S+/g, ' ')} ${typeLabel}`
+    const bodyOnly = getBodyLinesWithoutHeaders(event.content).join(' ');
+    const normalizedText = `${bodyOnly.replace(/https?:\/\/\S+/g, ' ')} ${typeLabel}`
       .replace(/\s+/g, ' ')
       .trim()
       .toLowerCase()
-      .slice(0, 720);
+      .slice(0, 500);
 
     return {
       id: event.id,
@@ -1104,7 +1105,7 @@ function updateMonthlyArchive(allPosts) {
       type: postType,
       month: getUtcMonthKey(event.created_at),
       title,
-      snippet: truncate(snippet, 160),
+      snippet: truncate(snippet, 150),
       text: normalizedText,
     };
   });

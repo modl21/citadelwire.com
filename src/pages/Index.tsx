@@ -22,7 +22,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { useTheme } from '@/hooks/useTheme';
 import { useIsMobile, useMediaQuery } from '@/hooks/useIsMobile';
 import { useSavedWires } from '@/hooks/useSavedWires';
-import { fetchArchiveSearchIndex, type ArchiveSearchEntry } from '@/lib/archiveClient';
+import { fetchArchiveIndex, fetchArchiveSearchIndex, type ArchiveSearchEntry } from '@/lib/archiveClient';
 
 const BTCSidebarCharts = lazy(() =>
   import('@/components/SidebarCharts').then((module) => ({ default: module.BTCSidebarCharts })),
@@ -414,8 +414,45 @@ const Index = () => {
   const sessionBaselineTsRef = useRef<number | null>(null);
   const [pendingNewWiresCount, setPendingNewWiresCount] = useState(0);
 
+  const [archiveTotalPosts, setArchiveTotalPosts] = useState<number>(0);
+  const [archiveSearchIndex, setArchiveSearchIndex] = useState<ArchiveSearchEntry[] | null>(null);
+  const [isLoadingArchiveSearch, setIsLoadingArchiveSearch] = useState(false);
+  const [archiveRenderedCount, setArchiveRenderedCount] = useState(25);
+  const archiveSearchRequestedRef = useRef(false);
+
+  // Fetch tiny ~1.9 KB /archive/index.json on mount so the search box displays the true total wire count.
+  useEffect(() => {
+    let cancelled = false;
+    void fetchArchiveIndex().then((index) => {
+      if (!cancelled && index && index.totalPosts > 0) {
+        setArchiveTotalPosts(index.totalPosts);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const warmArchiveSearchIndex = useCallback(() => {
+    if (archiveSearchRequestedRef.current || archiveSearchIndex !== null) return;
+    archiveSearchRequestedRef.current = true;
+    setIsLoadingArchiveSearch(true);
+    void fetchArchiveSearchIndex()
+      .then((entries) => {
+        setArchiveSearchIndex(entries);
+        if (entries.length > 0) {
+          setArchiveTotalPosts((prev) => Math.max(prev, entries.length));
+        }
+      })
+      .finally(() => {
+        setIsLoadingArchiveSearch(false);
+      });
+  }, [archiveSearchIndex]);
+
   const visiblePosts = useMemo(() => posts ?? [], [posts]);
-  const indexedCountLabel = (visiblePosts.length > 0 ? visiblePosts.length : CITADEL_FEED_LIMIT).toLocaleString('en-US');
+  const loadedCountLabel = (visiblePosts.length > 0 ? visiblePosts.length : CITADEL_FEED_LIMIT).toLocaleString('en-US');
+  const searchableTotalCount = Math.max(visiblePosts.length, archiveTotalPosts, archiveSearchIndex?.length ?? 0);
+  const indexedCountLabel = (searchableTotalCount > 0 ? searchableTotalCount : CITADEL_FEED_LIMIT).toLocaleString('en-US');
   const newestPostTs = visiblePosts[0]?.created_at ?? null;
 
   // Record session baseline once initial posts arrive, and detect live arrivals while scrolled down
@@ -466,19 +503,17 @@ const Index = () => {
   }, [newestPostTs]);
 
   const normalizedSearchQuery = useDeferredValue(searchQuery.trim().toLowerCase());
-  const [archiveSearchIndex, setArchiveSearchIndex] = useState<ArchiveSearchEntry[] | null>(null);
+  const searchTerms = useMemo(
+    () => normalizedSearchQuery.split(/\s+/).filter(Boolean),
+    [normalizedSearchQuery],
+  );
 
-  // Lazily fetch the permanent full-history search index only when the user searches.
+  // Trigger full-archive search index load if page opened with ?q=... or user starts typing.
   useEffect(() => {
-    if (normalizedSearchQuery.length < 2 || savedOnly || archiveSearchIndex !== null) return;
-    let cancelled = false;
-    void fetchArchiveSearchIndex().then((entries) => {
-      if (!cancelled) setArchiveSearchIndex(entries);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [normalizedSearchQuery, savedOnly, archiveSearchIndex]);
+    if (searchQuery.trim().length > 0 && !savedOnly) {
+      warmArchiveSearchIndex();
+    }
+  }, [searchQuery, savedOnly, warmArchiveSearchIndex]);
 
   const searchIndex = useMemo(
     () => visiblePosts.map((post) => {
@@ -494,15 +529,15 @@ const Index = () => {
         if (savedOnly && !savedIds.has(post.id)) return false;
         // Live wires bypass the Show-bar filters entirely; search still applies.
         if (!savedOnly && type !== 'live-wire' && !visiblePostTypes.has(type)) return false;
-        if (normalizedSearchQuery && !text.includes(normalizedSearchQuery)) return false;
+        if (searchTerms.length > 0 && !searchTerms.every((term) => text.includes(term))) return false;
         return true;
       }),
-    [searchIndex, visiblePostTypes, normalizedSearchQuery, savedOnly, savedIds],
+    [searchIndex, visiblePostTypes, searchTerms, savedOnly, savedIds],
   );
 
-  // Additional full-history matches from /archive/search-index.json beyond the loaded feed window
+  // Full-history matches from /archive/search-index.json beyond the loaded feed window
   const archiveSearchMatches = useMemo(() => {
-    if (savedOnly || normalizedSearchQuery.length < 2 || !archiveSearchIndex || archiveSearchIndex.length === 0) {
+    if (savedOnly || searchTerms.length === 0 || !archiveSearchIndex || archiveSearchIndex.length === 0) {
       return [];
     }
     const loadedIds = new Set(visiblePosts.map((p) => p.id));
@@ -510,16 +545,21 @@ const Index = () => {
     for (const entry of archiveSearchIndex) {
       if (loadedIds.has(entry.id)) continue;
       if (entry.type !== 'live-wire' && !visiblePostTypes.has(entry.type)) continue;
-      if (!entry.text.includes(normalizedSearchQuery) && !entry.title.toLowerCase().includes(normalizedSearchQuery)) {
+      const titleLower = entry.title.toLowerCase();
+      if (!searchTerms.every((term) => entry.text.includes(term) || titleLower.includes(term))) {
         continue;
       }
       matches.push(entry);
-      if (matches.length >= 40) break;
     }
     return matches;
-  }, [savedOnly, normalizedSearchQuery, archiveSearchIndex, visiblePosts, visiblePostTypes]);
+  }, [savedOnly, searchTerms, archiveSearchIndex, visiblePosts, visiblePostTypes]);
 
   const totalSearchMatches = filteredEntries.length + archiveSearchMatches.length;
+
+  // Reset archive pagination when query/filter changes
+  useEffect(() => {
+    setArchiveRenderedCount(25);
+  }, [normalizedSearchQuery, visiblePostTypes, savedOnly]);
 
   // Sync active search/filter state to URL query params for shareable links
   useEffect(() => {
@@ -867,15 +907,19 @@ const Index = () => {
                         ref={searchInputRef}
                         type="search"
                         value={searchQuery}
+                        onFocus={warmArchiveSearchIndex}
                         onChange={(event) => setSearchQuery(event.target.value)}
                         placeholder={`Search ${indexedCountLabel} wires`}
-                        aria-label={`Search ${indexedCountLabel} loaded wires`}
-                        title={`Searches ${indexedCountLabel} loaded wires (press /)`}
+                        aria-label={`Search ${indexedCountLabel} wires across full archive`}
+                        title={`Searches all ${indexedCountLabel} wires (press /)`}
                         className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-foreground/90 outline-none ring-0 placeholder:text-muted-foreground/45 focus:outline-none focus:ring-0"
                       />
                       {normalizedSearchQuery && (
-                        <span className="shrink-0 text-[10px] font-semibold tabular-nums text-amber-400/90">
-                          {totalSearchMatches} {totalSearchMatches === 1 ? 'match' : 'matches'}
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold tabular-nums text-amber-400/90">
+                          {isLoadingArchiveSearch && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                          <span>
+                            {totalSearchMatches.toLocaleString('en-US')} {totalSearchMatches === 1 ? 'match' : 'matches'}
+                          </span>
                         </span>
                       )}
                       {searchQuery && (
@@ -1042,41 +1086,56 @@ const Index = () => {
                     <section className="border-t border-border/50 px-4 py-5 sm:px-6">
                       <div className="mb-3 flex items-center justify-between gap-2">
                         <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400/90">
-                          Older Archive Matches ({archiveSearchMatches.length})
+                          Older Archive Matches ({archiveSearchMatches.length.toLocaleString('en-US')})
                         </span>
                         <span className="text-[10px] text-muted-foreground/60">
-                          From permanent archive
+                          Full {indexedCountLabel}-wire archive
                         </span>
                       </div>
                       <div className="space-y-2">
-                        {archiveSearchMatches.map((entry) => (
-                          <Link
-                            key={entry.id}
-                            to={`/posts/${entry.slug}`}
-                            className="block rounded-xl border border-border/50 bg-muted/20 px-3.5 py-2.5 transition-colors hover:border-amber-400/40 hover:bg-muted/40"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                              <span className="font-bold uppercase tracking-wider text-amber-300">
-                                {entry.type === 'standard' ? 'MAIN WIRE' : entry.type.replace('-', ' ').toUpperCase()}
-                              </span>
-                              <span className="tabular-nums">
-                                {format(new Date(entry.created_at * 1000), 'MMM d, yyyy')}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs font-bold text-foreground leading-snug">
-                              {entry.title}
-                            </p>
-                            {entry.snippet && (
-                              <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">
-                                {entry.snippet}
+                        {archiveSearchMatches.slice(0, archiveRenderedCount).map((entry) => {
+                          const accentClass =
+                            POST_TYPE_FILTERS.find((f) => f.type === entry.type)?.accentClassName ?? 'text-amber-300';
+                          return (
+                            <Link
+                              key={entry.id}
+                              to={`/posts/${entry.slug}`}
+                              className="block rounded-xl border border-border/50 bg-muted/20 px-3.5 py-2.5 transition-colors hover:border-amber-400/40 hover:bg-muted/40"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                                <span className={`font-bold uppercase tracking-wider ${accentClass}`}>
+                                  {entry.type === 'standard' ? 'MAIN WIRE' : entry.type.replace('-', ' ').toUpperCase()}
+                                </span>
+                                <span className="tabular-nums">
+                                  {format(new Date(entry.created_at * 1000), 'MMM d, yyyy')}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-bold text-foreground leading-snug">
+                                {entry.title}
                               </p>
-                            )}
-                          </Link>
-                        ))}
+                              {entry.snippet && (
+                                <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">
+                                  {entry.snippet}
+                                </p>
+                              )}
+                            </Link>
+                          );
+                        })}
                       </div>
+                      {archiveRenderedCount < archiveSearchMatches.length && (
+                        <div className="mt-4 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setArchiveRenderedCount((count) => count + 50)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/25 px-4 py-1.5 text-xs font-semibold text-foreground hover:border-amber-500/40 hover:bg-amber-500/10 transition-colors"
+                          >
+                            Show more archive matches ({(archiveSearchMatches.length - archiveRenderedCount).toLocaleString('en-US')} remaining)
+                          </button>
+                        </div>
+                      )}
                     </section>
                   )}
-                  {!hasMoreToRender && !savedOnly && hasMoreOlder && (
+                  {!hasMoreToRender && !savedOnly && hasMoreOlder && !normalizedSearchQuery && (
                     <div className="py-6 px-4 text-center border-t border-border/30">
                       <button
                         type="button"
@@ -1092,11 +1151,7 @@ const Index = () => {
                         ) : (
                           <>
                             <History className="h-3.5 w-3.5 text-amber-400" />
-                            <span>
-                              {normalizedSearchQuery
-                                ? `Load older wires to search deeper (${indexedCountLabel} loaded)`
-                                : `Load older wires (${indexedCountLabel} loaded)`}
-                            </span>
+                            <span>Load older wires ({loadedCountLabel} loaded)</span>
                           </>
                         )}
                       </button>
@@ -1109,7 +1164,9 @@ const Index = () => {
                     {savedOnly
                       ? 'No saved wires yet. Click the bookmark icon on any wire to save it here.'
                       : normalizedSearchQuery
-                        ? `No matches in the ${indexedCountLabel} loaded wires.`
+                        ? isLoadingArchiveSearch
+                          ? `Searching all ${indexedCountLabel} wires…`
+                          : `No matches across ${indexedCountLabel} wires.`
                         : 'No posts match the selected filters.'}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3">

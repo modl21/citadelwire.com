@@ -426,11 +426,21 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Highlight search query occurrences only in HTML text segments, never inside tags or entities. */
+/** Highlight search query terms only in HTML text segments, never inside tags or entities. */
 function applySearchHighlight(html: string, query: string): string {
-  const trimmed = query.trim();
-  if (trimmed.length < 2) return html;
-  const regex = new RegExp(`(${escapeRegExp(escapeHtml(trimmed))})`, 'gi');
+  const terms = Array.from(
+    new Set(
+      query
+        .trim()
+        .split(/\s+/)
+        .filter((term) => term.length >= 2),
+    ),
+  );
+  if (terms.length === 0) return html;
+  // Longest terms first so overlapping prefixes highlight cleanly
+  terms.sort((a, b) => b.length - a.length);
+  const pattern = terms.map((term) => escapeRegExp(escapeHtml(term))).join('|');
+  const regex = new RegExp(`(${pattern})`, 'gi');
   return html
     .split(/(<[^>]+>)/g)
     .map((part) => (part.startsWith('<') ? part : part.replace(regex, '<mark class="search-hit">$1</mark>')))
