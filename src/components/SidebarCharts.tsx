@@ -1,10 +1,24 @@
-import { memo, useState, useRef, useCallback, useEffect } from 'react';
+import { memo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
-import { Bitcoin, TrendingUp, TrendingDown, LineChart, Droplets, Landmark, Gauge } from 'lucide-react';
+import { Bitcoin, TrendingUp, TrendingDown, LineChart, Droplets, Landmark, Gauge, Maximize2 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { CHART_SPANS, MARKETS, useCoinChart, useCoinStats, getChange, formatPricePrecise, formatYield, formatYieldChange, type CoinStats, type HyperliquidMarketConfig } from '@/lib/chartUtils';
+import { MarketChartCanvas } from '@/components/MarketChartCanvas';
+import { MarketChartModal, RangePositionBar, type ActiveChartKey } from '@/components/MarketChartModal';
+import {
+  CHART_SPANS,
+  MARKETS,
+  useCoinChart,
+  useCoinStats,
+  getChange,
+  formatPricePrecise,
+  formatYield,
+  formatYieldChange,
+  type CoinStats,
+  type HyperliquidMarketConfig,
+} from '@/lib/chartUtils';
 import { fetchMarketsSnapshot, isMarketsSnapshotFresh } from '@/lib/marketsSnapshot';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { cn } from '@/lib/utils';
 
 // IntersectionObserver respects the scrollable rail's clipping rectangle.
@@ -15,234 +29,25 @@ function useVisiblePanel(enabled: boolean) {
   return { ref, active: enabled && inView };
 }
 
-// ── Responsive Sparkline Canvas ──────────────────────────────
+// ── Change Indicator (reacts live to scrubbed index) ─────────
 
-function formatCrosshairTimestamp(tsMs: number, spanDays: number): string {
-  const d = new Date(tsMs);
-  if (spanDays <= 1) {
-    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-  if (spanDays >= 180) {
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
-  }
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-const SidebarSparkline = memo(function SidebarSparkline({
+function ChangeIndicator({
   prices,
-  accentColor,
-  enabled,
-  spanDays = 30,
+  hoverIdx,
   isYield = false,
   isHashrate = false,
 }: {
   prices: number[][];
-  accentColor: string;
-  enabled: boolean;
-  spanDays?: number;
+  hoverIdx: number | null;
   isYield?: boolean;
   isHashrate?: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const hoverIdxRef = useRef<number | null>(null);
-
-  const draw = useCallback(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container || prices.length < 2) return;
-
-    const rect = container.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
-    if (width <= 0 || height <= 0) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    ctx.scale(dpr, dpr);
-
-    const values = prices.map((p) => p[1]);
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const range = max - min || 1;
-    const { isUp } = getChange(prices);
-
-    const lineColor = isUp ? '#22c55e' : '#ef4444';
-
-    const padTop = 14;
-    const padBottom = 20;
-    const chartW = width;
-    const chartH = height - padTop - padBottom;
-
-    // Gradient fill
-    const gradient = ctx.createLinearGradient(0, padTop, 0, height - padBottom);
-    if (isUp) {
-      gradient.addColorStop(0, 'rgba(34, 197, 94, 0.15)');
-      gradient.addColorStop(1, 'rgba(34, 197, 94, 0.01)');
-    } else {
-      gradient.addColorStop(0, 'rgba(239, 68, 68, 0.15)');
-      gradient.addColorStop(1, 'rgba(239, 68, 68, 0.01)');
-    }
-
-    ctx.beginPath();
-    for (let i = 0; i < values.length; i++) {
-      const x = (i / (values.length - 1)) * chartW;
-      const y = padTop + (1 - (values[i] - min) / range) * chartH;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.lineTo(chartW, padTop + chartH);
-    ctx.lineTo(0, padTop + chartH);
-    ctx.closePath();
-    ctx.fillStyle = gradient;
-    ctx.fill();
-
-    // Line
-    ctx.beginPath();
-    for (let i = 0; i < values.length; i++) {
-      const x = (i / (values.length - 1)) * chartW;
-      const y = padTop + (1 - (values[i] - min) / range) * chartH;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = lineColor;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Price labels
-    const computedStyle = getComputedStyle(document.documentElement);
-    const mutedFg = computedStyle.getPropertyValue('--muted-foreground').trim();
-    const labelColor = mutedFg ? `hsl(${mutedFg} / 0.6)` : 'rgba(150,150,150,0.6)';
-
-    const formatValue = (value: number) => {
-      if (isYield) return formatYield(value);
-      if (isHashrate) return formatHashrate(value);
-      return `$${value.toLocaleString('en-US', { maximumFractionDigits: value < 200 ? 2 : 0 })}`;
-    };
-
-    const hoverIdx = hoverIdxRef.current;
-
-    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < prices.length) {
-      const [ts, val] = prices[hoverIdx];
-      const hx = (hoverIdx / (values.length - 1)) * chartW;
-      const hy = padTop + (1 - (val - min) / range) * chartH;
-
-      // Vertical hairline
-      ctx.save();
-      ctx.strokeStyle = mutedFg ? `hsl(${mutedFg} / 0.4)` : 'rgba(180,180,180,0.4)';
-      ctx.setLineDash([2, 2]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(hx, padTop);
-      ctx.lineTo(hx, padTop + chartH);
-      ctx.stroke();
-      ctx.restore();
-
-      // Active point dot
-      ctx.beginPath();
-      ctx.arc(hx, hy, 3, 0, Math.PI * 2);
-      ctx.fillStyle = accentColor;
-      ctx.fill();
-
-      // Date on top-left, exact hovered price on top-right
-      ctx.fillStyle = labelColor;
-      ctx.font = '600 9px Inter Variable, Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(formatCrosshairTimestamp(ts, spanDays), 4, padTop - 3);
-
-      ctx.fillStyle = accentColor;
-      ctx.font = 'bold 10px Inter Variable, Inter, system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(formatValue(val), chartW - 4, padTop - 3);
-
-      ctx.fillStyle = labelColor;
-      ctx.font = '9px Inter Variable, Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(formatValue(min), 4, padTop + chartH + 12);
-    } else {
-      ctx.fillStyle = labelColor;
-      ctx.font = '9px Inter Variable, Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(formatValue(max), 4, padTop - 3);
-      ctx.fillText(formatValue(min), 4, padTop + chartH + 12);
-
-      // Current price
-      ctx.fillStyle = accentColor;
-      ctx.font = 'bold 10px Inter Variable, Inter, system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      const last = values[values.length - 1];
-      ctx.fillText(formatValue(last), chartW - 4, padTop - 3);
-    }
-  }, [prices, accentColor, spanDays, isYield, isHashrate]);
-
-  const handlePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    const container = containerRef.current;
-    if (!container || prices.length < 2) return;
-    const rect = container.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const pct = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const idx = Math.round(pct * (prices.length - 1));
-    if (hoverIdxRef.current !== idx) {
-      hoverIdxRef.current = idx;
-      draw();
-    }
-  }, [prices.length, draw]);
-
-  const handlePointerLeave = useCallback(() => {
-    if (hoverIdxRef.current !== null) {
-      hoverIdxRef.current = null;
-      draw();
-    }
-  }, [draw]);
-
-  useEffect(() => {
-    hoverIdxRef.current = null;
-  }, [prices]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    let frame = 0;
-    const scheduleDraw = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(draw);
-    };
-    // Coalesce data and size changes into one paint per frame, including mount.
-    scheduleDraw();
-    const observer = new ResizeObserver(scheduleDraw);
-    if (containerRef.current) observer.observe(containerRef.current);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [draw, enabled]);
-
-  return (
-    <div
-      ref={containerRef}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      className="w-full h-full cursor-crosshair touch-pan-y"
-    >
-      <canvas ref={canvasRef} className="block" />
-    </div>
-  );
-});
-
-// ── Change Indicator ─────────────────────────────────────────
-
-function ChangeIndicator({ prices, isYield = false, isHashrate = false }: { prices: number[][]; isYield?: boolean; isHashrate?: boolean }) {
-  const { change, pct, isUp } = getChange(prices);
+  const { change, pct, isUp } = getChange(prices, hoverIdx);
   const sign = isUp ? '+' : '';
 
   return (
     <div className={`flex items-center gap-1 ${isUp ? 'text-emerald-400' : 'text-red-400'}`}>
-      {isUp ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+      {isUp ? <TrendingUp className="h-3 w-3 shrink-0" /> : <TrendingDown className="h-3 w-3 shrink-0" />}
       <span className="text-[11px] font-bold tabular-nums">
         {isYield ? formatYieldChange(change) : isHashrate ? `${sign}${change.toFixed(2)} EH/s` : `${sign}${formatPricePrecise(change)}`}
       </span>
@@ -257,6 +62,7 @@ function ChangeIndicator({ prices, isYield = false, isHashrate = false }: { pric
 
 interface ChartPanelProps {
   market: HyperliquidMarketConfig;
+  modalKey: ActiveChartKey;
   title: string;
   icon: React.ReactNode;
   accentColor: string;
@@ -264,10 +70,24 @@ interface ChartPanelProps {
   sourceUrl: string;
   isYield?: boolean;
   enabled: boolean;
+  onExpand: (key: ActiveChartKey) => void;
 }
 
-function ChartPanel({ market, title, icon, accentColor, activeAccent, sourceUrl, isYield = false, enabled }: ChartPanelProps) {
-  const [activeIdx, setActiveIdx] = useState(2); // default 30D
+function ChartPanel({
+  market,
+  modalKey,
+  title,
+  icon,
+  accentColor,
+  activeAccent,
+  sourceUrl,
+  isYield = false,
+  enabled,
+  onExpand,
+}: ChartPanelProps) {
+  const [storedIdx, setStoredIdx] = useLocalStorage<number>('citadel-wire:chart-span-idx', 2);
+  const activeIdx = storedIdx >= 0 && storedIdx < CHART_SPANS.length ? storedIdx : 2;
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const span = CHART_SPANS[activeIdx];
   const { ref, active } = useVisiblePanel(enabled);
   const { data: prices, isLoading } = useCoinChart(market, span.days, active);
@@ -287,13 +107,26 @@ function ChartPanel({ market, title, icon, accentColor, activeAccent, sourceUrl,
             {title}
           </a>
           <span className="text-[9px] text-muted-foreground/40 ml-auto">{isYield ? 'Yield' : 'USD'}</span>
+          <button
+            type="button"
+            onClick={() => onExpand(modalKey)}
+            title={`Expand ${title} chart`}
+            aria-label={`Expand ${title} chart`}
+            className="rounded p-0.5 text-muted-foreground/45 hover:bg-muted/40 hover:text-foreground transition-colors"
+          >
+            <Maximize2 className="h-3 w-3" />
+          </button>
         </div>
-        {/* Time span tabs */}
+        {/* Time span tabs (persisted across visits) */}
         <div className="flex items-center gap-0.5">
           {CHART_SPANS.map((s, i) => (
             <button
               key={s.label}
-              onClick={() => setActiveIdx(i)}
+              type="button"
+              onClick={() => {
+                setHoverIdx(null);
+                setStoredIdx(i);
+              }}
               className={cn(
                 'px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors',
                 i === activeIdx
@@ -314,14 +147,21 @@ function ChartPanel({ market, title, icon, accentColor, activeAccent, sourceUrl,
             <Skeleton className="h-full w-full rounded" />
           </div>
         ) : (
-          <SidebarSparkline prices={prices} accentColor={accentColor} spanDays={span.days} isYield={isYield} enabled={active} />
+          <MarketChartCanvas
+            prices={prices}
+            accentColor={accentColor}
+            spanDays={span.days}
+            isYield={isYield}
+            enabled={active}
+            onHoverIndexChange={setHoverIdx}
+          />
         )}
       </div>
 
-      {/* Change indicator footer */}
+      {/* Live-updating Change indicator footer */}
       {prices && prices.length >= 2 && (
         <div className="px-3 pb-2.5">
-          <ChangeIndicator prices={prices} isYield={isYield} />
+          <ChangeIndicator prices={prices} hoverIdx={hoverIdx} isYield={isYield} />
         </div>
       )}
     </div>
@@ -346,8 +186,10 @@ function formatSupply(value: number, symbol?: string): string {
   return `${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}${s}`;
 }
 
-function PctBadge({ value }: { value: number | null }) {
-  if (value === null) return <span className="text-muted-foreground/30">—</span>;
+function PctBadge({ value }: { value: number | null | undefined }) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return <span className="text-muted-foreground/30">—</span>;
+  }
   const isUp = value >= 0;
   const sign = isUp ? '+' : '';
   return (
@@ -400,24 +242,24 @@ function StatsPanel({ stats, symbol, hideMarketCap, hideCirculating, hideMaxSupp
           <StatRow label="24h Volume" value={formatCompact(stats.volume24h)} />
         )}
 
-        {/* 24h Range */}
+        {/* Visual 24h Range progress bar */}
         {stats.low24h !== null && stats.high24h !== null && (
-          <StatRow
-            label="24h Range"
-            value={
-              <span className="text-[9px]">
-                <span className="text-red-400/70">{isYield ? formatYield(stats.low24h) : formatPricePrecise(stats.low24h)}</span>
-                <span className="text-muted-foreground/30 mx-0.5">–</span>
-                <span className="text-emerald-400/70">{isYield ? formatYield(stats.high24h) : formatPricePrecise(stats.high24h)}</span>
-              </span>
-            }
-          />
+          <div className="py-1.5">
+            <RangePositionBar
+              low={stats.low24h}
+              high={stats.high24h}
+              current={stats.currentPrice}
+              isYield={isYield}
+              compact
+            />
+          </div>
         )}
 
         {/* Performance */}
         <StatRow label="24h" value={<PctBadge value={stats.priceChangePct24h} />} />
         <StatRow label="7d" value={<PctBadge value={stats.priceChangePct7d} />} />
         <StatRow label="30d" value={<PctBadge value={stats.priceChangePct30d} />} />
+        <StatRow label="1Y" value={<PctBadge value={stats.priceChangePct1y} />} />
 
         {/* ATH */}
         {stats.ath !== null && (
@@ -550,10 +392,6 @@ function formatTxFee(value: number | null): string {
   return value === null ? '—' : `${value.toFixed(0)} sats`;
 }
 
-function formatHashrate(value: number | null): string {
-  return value === null ? '—' : `${value.toFixed(0)} EH/s`;
-}
-
 function useMempoolHashrate(days: number, enabled: boolean) {
   return useQuery<number[][]>({
     queryKey: ['mempool-hashrate', days],
@@ -600,7 +438,9 @@ function useMempoolHashrate(days: number, enabled: boolean) {
 }
 
 function MempoolHashrateChart({ enabled }: { enabled: boolean }) {
-  const [activeIdx, setActiveIdx] = useState(2); // default 30D
+  const [storedIdx, setStoredIdx] = useLocalStorage<number>('citadel-wire:chart-span-idx', 2);
+  const activeIdx = storedIdx >= 0 && storedIdx < CHART_SPANS.length ? storedIdx : 2;
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const span = CHART_SPANS[activeIdx];
   const { ref, active } = useVisiblePanel(enabled);
   const { data: hashrateSeries, isLoading } = useMempoolHashrate(span.days, active);
@@ -624,7 +464,11 @@ function MempoolHashrateChart({ enabled }: { enabled: boolean }) {
           {CHART_SPANS.map((s, i) => (
             <button
               key={s.label}
-              onClick={() => setActiveIdx(i)}
+              type="button"
+              onClick={() => {
+                setHoverIdx(null);
+                setStoredIdx(i);
+              }}
               className={cn(
                 'px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors',
                 i === activeIdx
@@ -644,13 +488,20 @@ function MempoolHashrateChart({ enabled }: { enabled: boolean }) {
             <Skeleton className="h-full w-full rounded" />
           </div>
         ) : (
-          <SidebarSparkline prices={hashrateSeries} accentColor="#34d399" spanDays={span.days} isHashrate enabled={active} />
+          <MarketChartCanvas
+            prices={hashrateSeries}
+            accentColor="#34d399"
+            spanDays={span.days}
+            isHashrate
+            enabled={active}
+            onHoverIndexChange={setHoverIdx}
+          />
         )}
       </div>
 
       {hashrateSeries && hashrateSeries.length >= 2 && (
         <div className="px-3 pb-2.5">
-          <ChangeIndicator prices={hashrateSeries} isHashrate />
+          <ChangeIndicator prices={hashrateSeries} hoverIdx={hoverIdx} isHashrate />
         </div>
       )}
     </div>
@@ -681,7 +532,7 @@ function MempoolStatsPanel({ enabled }: { enabled: boolean }) {
       <div className="px-3 py-1.5 divide-y divide-border/10">
         {isLoading || !data ? (
           <div className="space-y-2.5 py-1">
-            {Array.from({ length: 6 }).map((_, i) => (
+            {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="flex items-center justify-between">
                 <Skeleton className="h-2 w-20" />
                 <Skeleton className="h-2 w-16" />
@@ -718,8 +569,6 @@ function MarketStatsPanel({ market, symbol, accentColor, enabled, isYield = fals
       {stats ? (
         <StatsPanel stats={stats} symbol={symbol} accentColor={accentColor} hideMarketCap hideCirculating hideMaxSupply isYield={isYield} />
       ) : (
-        // Reserve space even before the query is enabled so lower panels don't
-        // slide into view and all start fetching at once.
         <StatsSkeleton />
       )}
     </div>
@@ -729,72 +578,90 @@ function MarketStatsPanel({ market, symbol, accentColor, enabled, isYield = fals
 // ── Sidebar Exports ──────────────────────────────────────────
 
 export const BTCSidebarCharts = memo(function BTCSidebarCharts({ enabled = true }: { enabled?: boolean }) {
+  const [expandedKey, setExpandedKey] = useState<ActiveChartKey | null>(null);
+
   return (
     <div className="space-y-3">
       <ChartPanel
         enabled={enabled}
         market={MARKETS.BTC}
+        modalKey="BTC"
         title="Bitcoin"
         icon={<Bitcoin className="h-3.5 w-3.5 text-amber-500" />}
         accentColor="#f59e0b"
         activeAccent="bg-amber-500/20 text-amber-400"
         sourceUrl="https://app.hyperliquid.xyz/trade/BTC"
+        onExpand={setExpandedKey}
       />
       <MarketStatsPanel market={MARKETS.BTC} symbol="BTC" accentColor="#f59e0b" enabled={enabled} />
 
       <ChartPanel
         enabled={enabled}
         market={MARKETS.SP500}
+        modalKey="SP500"
         title="S&P 500"
         icon={<LineChart className="h-3.5 w-3.5 text-sky-400" />}
         accentColor="#38bdf8"
         activeAccent="bg-sky-500/20 text-sky-400"
         sourceUrl="https://app.hyperliquid.xyz/trade/xyz:SP500"
+        onExpand={setExpandedKey}
       />
       <MarketStatsPanel market={MARKETS.SP500} symbol="SP500" accentColor="#38bdf8" enabled={enabled} />
 
       <ChartPanel
         enabled={enabled}
         market={MARKETS.US10Y}
+        modalKey="US10Y"
         title="US 10Y Treasury"
         icon={<Landmark className="h-3.5 w-3.5 text-violet-400" />}
         accentColor="#a78bfa"
         activeAccent="bg-violet-500/20 text-violet-300"
         sourceUrl="https://app.hyperliquid.xyz/trade/para:10Y"
         isYield
+        onExpand={setExpandedKey}
       />
       <MarketStatsPanel market={MARKETS.US10Y} symbol="10Y" accentColor="#a78bfa" enabled={enabled} isYield />
+
+      <MarketChartModal activeKey={expandedKey} onActiveKeyChange={setExpandedKey} />
     </div>
   );
 });
 
 export const XAUTSidebarCharts = memo(function XAUTSidebarCharts({ enabled = true }: { enabled?: boolean }) {
+  const [expandedKey, setExpandedKey] = useState<ActiveChartKey | null>(null);
+
   return (
     <div className="space-y-3">
       <ChartPanel
         enabled={enabled}
         market={MARKETS.XAUT}
+        modalKey="XAUT"
         title="Gold"
         icon={<span className="text-yellow-500 text-[11px] font-bold leading-none">Au</span>}
         accentColor="#eab308"
         activeAccent="bg-yellow-500/20 text-yellow-500"
         sourceUrl="https://app.hyperliquid.xyz/trade/xyz:GOLD"
+        onExpand={setExpandedKey}
       />
       <MarketStatsPanel market={MARKETS.XAUT} symbol="XAUT" accentColor="#eab308" enabled={enabled} />
 
       <ChartPanel
         enabled={enabled}
         market={MARKETS.BRENTOIL}
+        modalKey="BRENTOIL"
         title="Brent Oil"
         icon={<Droplets className="h-3.5 w-3.5 text-orange-400" />}
         accentColor="#fb923c"
         activeAccent="bg-orange-500/20 text-orange-400"
         sourceUrl="https://app.hyperliquid.xyz/trade/xyz:BRENTOIL"
+        onExpand={setExpandedKey}
       />
       <MarketStatsPanel market={MARKETS.BRENTOIL} symbol="BRENTOIL" accentColor="#fb923c" enabled={enabled} />
 
       <MempoolHashrateChart enabled={enabled} />
       <MempoolStatsPanel enabled={enabled} />
+
+      <MarketChartModal activeKey={expandedKey} onActiveKeyChange={setExpandedKey} />
     </div>
   );
 });

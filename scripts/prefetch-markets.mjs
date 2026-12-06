@@ -385,8 +385,12 @@ export async function prefetchMarkets(publicDir, archiveDir) {
         findCloseDaysAgo(mergedDaily, 30, nowMs) ??
         shortResults.find((s) => s.days === 30)?.points?.[0]?.[1] ??
         null;
+      const close1yAgo =
+        findCloseDaysAgo(mergedDaily, 365, nowMs) ??
+        (marketCharts['365']?.[0]?.[1] ?? null);
 
       stats[market.key] = {
+        currentPrice: currentPrice !== null ? roundVal(currentPrice, market.decimals) : null,
         marketCap: null,
         volume24h: parseNumber(context?.dayNtlVlm),
         high24h: highs.length > 0 ? roundVal(Math.max(...highs), market.decimals) : null,
@@ -401,6 +405,7 @@ export async function prefetchMarkets(publicDir, archiveDir) {
         priceChangePct24h: pctChange(currentPrice, prevDayPrice),
         priceChangePct7d: pctChange(currentPrice, close7dAgo),
         priceChangePct30d: pctChange(currentPrice, close30dAgo),
+        priceChangePct1y: pctChange(currentPrice, close1yAgo),
       };
     }),
   );

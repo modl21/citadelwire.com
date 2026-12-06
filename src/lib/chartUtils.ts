@@ -194,9 +194,13 @@ export interface PriceChange {
   isUp: boolean;
 }
 
-export function getChange(prices: number[][]): PriceChange {
+export function getChange(prices: number[][], endIdx?: number | null): PriceChange {
   const first = prices[0][1];
-  const last = prices[prices.length - 1][1];
+  const safeEnd =
+    endIdx !== undefined && endIdx !== null && endIdx >= 0 && endIdx < prices.length
+      ? endIdx
+      : prices.length - 1;
+  const last = prices[safeEnd][1];
   const change = last - first;
   const pct = first !== 0 ? (change / first) * 100 : 0;
   return { first, last, change, pct, isUp: change >= 0 };
@@ -222,6 +226,7 @@ export function formatYieldChange(value: number): string {
 // ── Coin Stats ───────────────────────────────────────────────
 
 export interface CoinStats {
+  currentPrice?: number | null;
   marketCap: number | null;
   volume24h: number | null;
   high24h: number | null;
@@ -236,6 +241,7 @@ export interface CoinStats {
   priceChangePct24h: number | null;
   priceChangePct7d: number | null;
   priceChangePct30d: number | null;
+  priceChangePct1y?: number | null;
 }
 
 function parseNumber(value: string | undefined | null): number | null {
@@ -278,7 +284,7 @@ async function fetchHistoricalClose(
 
 async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<CoinStats> {
   const now = Date.now();
-  const [metaAndContexts, candles, close7dAgo, close30dAgo] = await Promise.all([
+  const [metaAndContexts, candles, close7dAgo, close30dAgo, close1yAgo] = await Promise.all([
     postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({
       type: 'metaAndAssetCtxs',
       ...(market.dex !== undefined ? { dex: market.dex } : {}),
@@ -295,6 +301,7 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
     fetchHistoricalClose(market, now - (7 * DAY_MS) - (60 * 60 * 1000), now - (7 * DAY_MS) + (60 * 60 * 1000), '1h'),
     // Fetch a small daily slice around 30 days ago (handles weekend gaps) instead of 720 hourly candles.
     fetchHistoricalClose(market, now - (31 * DAY_MS), now - (27 * DAY_MS), '1d'),
+    fetchHistoricalClose(market, now - (366 * DAY_MS), now - (360 * DAY_MS), '1d'),
   ]);
 
   const [meta, contexts] = metaAndContexts;
@@ -310,6 +317,7 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
   const lows = candles.map((candle) => Number(candle.l)).filter((value) => Number.isFinite(value) && value > 0);
 
   return {
+    currentPrice,
     marketCap: null,
     volume24h: parseNumber(context?.dayNtlVlm),
     high24h: highs.length > 0 ? Math.max(...highs) : null,
@@ -324,7 +332,24 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
     priceChangePct24h,
     priceChangePct7d: pctChange(currentPrice, close7dAgo),
     priceChangePct30d: pctChange(currentPrice, close30dAgo),
+    priceChangePct1y: pctChange(currentPrice, close1yAgo),
   };
+}
+
+function enrichStatsFromSnapshot(
+  stats: CoinStats,
+  series1y: number[][] | undefined,
+): CoinStats {
+  let next = stats;
+  if ((next.priceChangePct1y === undefined || next.priceChangePct1y === null) && series1y && series1y.length >= 2) {
+    const first = series1y[0][1];
+    const last = next.currentPrice ?? series1y[series1y.length - 1][1];
+    next = { ...next, priceChangePct1y: pctChange(last, first) };
+  }
+  if ((next.currentPrice === undefined || next.currentPrice === null) && series1y && series1y.length > 0) {
+    next = { ...next, currentPrice: series1y[series1y.length - 1][1] };
+  }
+  return next;
 }
 
 export function useCoinStats(market: HyperliquidMarketConfig, enabled: boolean) {
@@ -334,15 +359,17 @@ export function useCoinStats(market: HyperliquidMarketConfig, enabled: boolean) 
       const snapshotKey = getMarketSnapshotKey(market.coin);
       const snapshot = snapshotKey ? await fetchMarketsSnapshot() : null;
       const staticStats = snapshotKey ? snapshot?.stats?.[snapshotKey] : undefined;
+      const static1y = snapshotKey ? snapshot?.charts?.[snapshotKey]?.['365'] : undefined;
 
       if (staticStats && isMarketsSnapshotFresh(snapshot, STATIC_INTRADAY_MAX_AGE_MS)) {
-        return staticStats;
+        return enrichStatsFromSnapshot(staticStats, static1y);
       }
 
       try {
-        return await fetchStatsForMarket(market);
+        const liveStats = await fetchStatsForMarket(market);
+        return enrichStatsFromSnapshot(liveStats, static1y);
       } catch (err) {
-        if (staticStats) return staticStats;
+        if (staticStats) return enrichStatsFromSnapshot(staticStats, static1y);
         throw err;
       }
     },
