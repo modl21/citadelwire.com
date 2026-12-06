@@ -5,6 +5,7 @@ import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { CITADEL_FEED_RELAYS, CITADEL_PUBKEY } from '@/hooks/useCitadelFeed';
 import { findEventInStaticArchive } from '@/lib/archiveClient';
+import { readCachedCitadelPosts } from '@/lib/citadelFeedStore';
 
 declare global {
   interface Window {
@@ -176,6 +177,51 @@ export function getEventTitle(event: NostrEvent): string {
   return firstLine.length > 92 ? `${firstLine.slice(0, 89)}…` : firstLine;
 }
 
+function matchPointerInEvents(events: NostrEvent[], pointer: PostPointer): NostrEvent | null {
+  if (pointer.id) {
+    return events.find((candidate) => candidate.id === pointer.id) ?? null;
+  }
+  if (pointer.createdAt) {
+    return events.find((candidate) => candidate.created_at === pointer.createdAt) ?? null;
+  }
+  if (pointer.idPrefix) {
+    return events.find((candidate) => candidate.id.startsWith(pointer.idPrefix!)) ?? null;
+  }
+  return null;
+}
+
+/** Resolve with the first non-null NostrEvent from any parallel source, or null once all finish. */
+function raceFirstFound(promises: Promise<NostrEvent | null>[]): Promise<NostrEvent | null> {
+  return new Promise((resolve) => {
+    let remaining = promises.length;
+    if (remaining === 0) {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    for (const p of promises) {
+      p.then((value) => {
+        if (!settled && value) {
+          settled = true;
+          resolve(value);
+          return;
+        }
+        remaining--;
+        if (!settled && remaining === 0) {
+          settled = true;
+          resolve(null);
+        }
+      }).catch(() => {
+        remaining--;
+        if (!settled && remaining === 0) {
+          settled = true;
+          resolve(null);
+        }
+      });
+    }
+  });
+}
+
 export function useNostrEvent(pointer: PostPointer | null, initialEvent?: NostrEvent) {
   const { nostr } = useNostr();
   const relayListKey = pointer?.relays?.join('|') ?? '';
@@ -187,7 +233,7 @@ export function useNostrEvent(pointer: PostPointer | null, initialEvent?: NostrE
 
   return useQuery<NostrEvent | null>({
     queryKey: ['nostr', 'event', lookupKey, pointer?.author ?? '', relayListKey],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!pointer?.id && !pointer?.idPrefix && !pointer?.createdAt) return initialEvent ?? null;
 
       const filter: NostrFilter = {
@@ -212,33 +258,48 @@ export function useNostrEvent(pointer: PostPointer | null, initialEvent?: NostrE
         filter.authors = [pointer.author];
       }
 
-      const staticLookupPromise = (!pointer.author || pointer.author === CITADEL_PUBKEY)
-        ? findEventInStaticArchive({
-          id: pointer.id,
-          idPrefix: pointer.idPrefix,
-          createdAt: pointer.createdAt,
-        }).catch(() => null)
-        : Promise.resolve(null);
-
-      // Fast path: if the static CDN archive resolves with the signed event,
-      // return it immediately without waiting for Nostr relay WebSockets.
-      const staticEvent = await staticLookupPromise;
-      if (staticEvent) return staticEvent;
+      const isCitadelAuthor = !pointer.author || pointer.author === CITADEL_PUBKEY;
+      const relayAbort = new AbortController();
+      const onParentAbort = () => relayAbort.abort();
+      signal.addEventListener('abort', onParentAbort, { once: true });
 
       try {
-        const events = await relayGroup.query([filter], { signal: AbortSignal.timeout(10000) });
-        const event = pointer.id
-          ? events.find((candidate) => candidate.id === pointer.id)
-          : pointer.createdAt
-            ? events.find((candidate) => candidate.created_at === pointer.createdAt)
-            : events.find((candidate) => candidate.id.startsWith(pointer.idPrefix ?? ''));
-        return event ?? initialEvent ?? null;
-      } catch (error) {
-        if (initialEvent) {
-          console.warn('Falling back to cached post event after relay query failed', error);
-          return initialEvent;
+        const sources: Promise<NostrEvent | null>[] = [];
+
+        if (isCitadelAuthor) {
+          // 1. Local IndexedDB cache (<5ms for returning visitors)
+          sources.push(
+            readCachedCitadelPosts()
+              .then((cached) => matchPointerInEvents(cached, pointer))
+              .catch(() => null),
+          );
+          // 2. Static CDN snapshot (/latest-feed.json) + monthly shard (/archive/YYYY-MM.json) (~30ms)
+          sources.push(
+            findEventInStaticArchive({
+              id: pointer.id,
+              idPrefix: pointer.idPrefix,
+              createdAt: pointer.createdAt,
+            }).catch(() => null),
+          );
         }
-        throw error;
+
+        // 3. Live Nostr relays in parallel (zero added latency for brand-new posts)
+        const relaySignal = typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([relayAbort.signal, AbortSignal.timeout(10000)])
+          : relayAbort.signal;
+        sources.push(
+          relayGroup
+            .query([filter], { signal: relaySignal })
+            .then((events) => matchPointerInEvents(events, pointer))
+            .catch(() => null),
+        );
+
+        const found = await raceFirstFound(sources);
+        // Cancel relay query if static/cache won the race
+        relayAbort.abort();
+        return found ?? initialEvent ?? null;
+      } finally {
+        signal.removeEventListener('abort', onParentAbort);
       }
     },
     enabled: Boolean(pointer?.id || pointer?.idPrefix || pointer?.createdAt),

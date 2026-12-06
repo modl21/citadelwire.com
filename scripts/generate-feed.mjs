@@ -1327,11 +1327,19 @@ function getMetaContent(html, pattern) {
  * (which would violate script-src 'self').
  */
 function withCanonicalMeta(html, canonicalPath) {
-  return replaceOrInsertHeadTag(
+  let out = replaceOrInsertHeadTag(
     html,
     /<meta name="citadel:canonical-path" content="[^"]*"\s*\/?>/,
     `<meta name="citadel:canonical-path" content="${escapeAttribute(canonicalPath)}" />`,
   );
+  if (canonicalPath.startsWith('/posts/')) {
+    out = replaceOrInsertHeadTag(
+      out,
+      /<link rel="preload" href="\/latest-feed\.json"[^>]*>/,
+      '<link rel="preload" href="/latest-feed.json" as="fetch" crossorigin />',
+    );
+  }
+  return out;
 }
 
 function buildPostHtml(entry, appHtml, hasPerPostOgImage = false) {

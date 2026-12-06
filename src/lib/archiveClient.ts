@@ -90,9 +90,13 @@ export function fetchArchiveMonth(month: string): Promise<NostrEvent[]> {
   const existing = monthCache.get(month);
   if (existing) return existing;
 
-  const promise = fetch(`/archive/${month}.json`, { signal: AbortSignal.timeout(6000) })
-    .then((res) => (res.ok ? res.json() : []))
-    .then((data: unknown) => (Array.isArray(data) ? data.filter(isValidEvent) : []))
+  const promise = fetchArchiveIndex()
+    .then((index) => {
+      if (!index || !index.months.some((m) => m.month === month)) return [];
+      return fetch(`/archive/${month}.json`, { signal: AbortSignal.timeout(6000) })
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data: unknown) => (Array.isArray(data) ? data.filter(isValidEvent) : []));
+    })
     .catch(() => []);
 
   monthCache.set(month, promise);

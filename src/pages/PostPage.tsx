@@ -60,6 +60,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { CITADEL_FEED_RELAYS, CITADEL_PUBKEY, getPostType, type PostType } from '@/hooks/useCitadelFeed';
 import { readCachedCitadelPosts } from '@/lib/citadelFeedStore';
+import { fetchArchiveMonth, fetchLatestFeedSnapshot, getUtcMonthFromUnix } from '@/lib/archiveClient';
 import { encodePostPath, getCanonicalPathFromDocument, getEventTitle, getPostIdPrefix, getPostUtcSlug, parsePostPointer, useNostrEvent } from '@/lib/nostrPost';
 import { downloadPostScreenshot } from '@/lib/postScreenshot';
 import { estimateReadMinutes, extractWireMetaHeader, getWirePreviewHeadline } from '@/lib/wireFormatting';
@@ -232,11 +233,30 @@ function useAdjacentWires(event: NostrEvent | null | undefined) {
       }
     }
 
-    void readCachedCitadelPosts().then((stored) => {
-      if (cancelled || stored.length === 0) return;
-      const found = findInList(stored);
-      if (found) setNeighbors(found);
-    });
+    void (async () => {
+      const stored = await readCachedCitadelPosts();
+      if (cancelled) return;
+      const fromStored = stored.length > 0 ? findInList(stored) : null;
+      if (fromStored) {
+        setNeighbors(fromStored);
+        return;
+      }
+
+      // Cold permalink visit (no IndexedDB yet): hydrate Newer/Older from /latest-feed.json or /archive/YYYY-MM.json
+      const latest = await fetchLatestFeedSnapshot();
+      if (cancelled) return;
+      const fromLatest = latest.length > 0 ? findInList(latest) : null;
+      if (fromLatest) {
+        setNeighbors(fromLatest);
+        return;
+      }
+
+      const month = getUtcMonthFromUnix(event.created_at);
+      const monthEvents = await fetchArchiveMonth(month);
+      if (cancelled) return;
+      const fromMonth = monthEvents.length > 0 ? findInList(monthEvents) : null;
+      if (fromMonth) setNeighbors(fromMonth);
+    })();
 
     return () => {
       cancelled = true;
