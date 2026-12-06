@@ -13,7 +13,7 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
 import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, History, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { WireSchedule } from '@/components/WireSchedule';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
@@ -383,9 +383,6 @@ const Index = () => {
     isLoading,
     isError,
     refetch,
-    loadOlderWires,
-    isLoadingOlder,
-    hasMoreOlder,
   } = useCitadelFeed();
   const { savedIds, savedCount, toggleSaved } = useSavedWires();
 
@@ -450,7 +447,6 @@ const Index = () => {
   }, [archiveSearchIndex]);
 
   const visiblePosts = useMemo(() => posts ?? [], [posts]);
-  const loadedCountLabel = (visiblePosts.length > 0 ? visiblePosts.length : CITADEL_FEED_LIMIT).toLocaleString('en-US');
   const searchableTotalCount = Math.max(visiblePosts.length, archiveTotalPosts, archiveSearchIndex?.length ?? 0);
   const indexedCountLabel = (searchableTotalCount > 0 ? searchableTotalCount : CITADEL_FEED_LIMIT).toLocaleString('en-US');
   const newestPostTs = visiblePosts[0]?.created_at ?? null;
@@ -1135,28 +1131,6 @@ const Index = () => {
                       )}
                     </section>
                   )}
-                  {!hasMoreToRender && !savedOnly && hasMoreOlder && !normalizedSearchQuery && (
-                    <div className="py-6 px-4 text-center border-t border-border/30">
-                      <button
-                        type="button"
-                        onClick={() => void loadOlderWires()}
-                        disabled={isLoadingOlder}
-                        className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-muted/25 px-4 py-2 text-xs font-semibold text-muted-foreground hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-foreground transition-colors disabled:opacity-60"
-                      >
-                        {isLoadingOlder ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>Loading older wires…</span>
-                          </>
-                        ) : (
-                          <>
-                            <History className="h-3.5 w-3.5 text-amber-400" />
-                            <span>Load older wires ({loadedCountLabel} loaded)</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
                 </div>
               ) : (
                 <div className="py-16 px-4 text-center space-y-3">
@@ -1169,28 +1143,8 @@ const Index = () => {
                           : `No matches across ${indexedCountLabel} wires.`
                         : 'No posts match the selected filters.'}
                   </p>
-                  <div className="flex flex-wrap items-center justify-center gap-3">
-                    {normalizedSearchQuery && !savedOnly && hasMoreOlder && (
-                      <button
-                        type="button"
-                        onClick={() => void loadOlderWires()}
-                        disabled={isLoadingOlder}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/25 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-amber-500/40 hover:bg-amber-500/10 transition-colors disabled:opacity-60"
-                      >
-                        {isLoadingOlder ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>Loading older wires…</span>
-                          </>
-                        ) : (
-                          <>
-                            <History className="h-3.5 w-3.5 text-amber-400" />
-                            <span>Load older wires</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                    {hasCustomFilter && (
+                  {hasCustomFilter && (
+                    <div className="flex flex-wrap items-center justify-center gap-3">
                       <button
                         type="button"
                         onClick={resetFilters}
@@ -1198,8 +1152,8 @@ const Index = () => {
                       >
                         Show all wires
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )
             ) : (
