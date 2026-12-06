@@ -498,24 +498,6 @@ export function TickerBar({ live = true }: TickerBarProps) {
 
         <div className="w-px h-3 bg-border/50 shrink-0" />
 
-        {/* S&P 500 Price */}
-        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-          <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-400" />
-          <span className="hidden sm:inline text-muted-foreground/60">SPX</span>
-          {isLoading || !data?.sp500Price ? (
-            <Skeleton className="h-3 sm:h-3.5 w-10 sm:w-14" />
-          ) : (
-            <button
-              onClick={() => setActiveChart('SP500')}
-              className="text-foreground font-semibold tabular-nums hover:text-sky-400 transition-colors cursor-pointer underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-sky-400/50"
-            >
-              {formatPrice(data.sp500Price)}
-            </button>
-          )}
-        </div>
-
-        <div className="w-px h-3 bg-border/50 shrink-0" />
-
         {/* Brent Oil Price */}
         <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
           <Droplets className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-orange-400" />
@@ -528,6 +510,24 @@ export function TickerBar({ live = true }: TickerBarProps) {
               className="text-foreground font-semibold tabular-nums hover:text-orange-400 transition-colors cursor-pointer underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-orange-400/50"
             >
               {formatPriceTwoDecimals(data.brentOilPrice)}
+            </button>
+          )}
+        </div>
+
+        <div className="w-px h-3 bg-border/50 shrink-0" />
+
+        {/* S&P 500 Price */}
+        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+          <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-400" />
+          <span className="hidden sm:inline text-muted-foreground/60">SPX</span>
+          {isLoading || !data?.sp500Price ? (
+            <Skeleton className="h-3 sm:h-3.5 w-10 sm:w-14" />
+          ) : (
+            <button
+              onClick={() => setActiveChart('SP500')}
+              className="text-foreground font-semibold tabular-nums hover:text-sky-400 transition-colors cursor-pointer underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-sky-400/50"
+            >
+              {formatPrice(data.sp500Price)}
             </button>
           )}
         </div>
