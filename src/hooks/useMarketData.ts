@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { postHyperliquidInfo } from '@/lib/chartUtils';
+import { fetchMarketsSnapshot } from '@/lib/marketsSnapshot';
 
 const CORS_PROXY = 'https://proxy.shakespeare.diy/?url=';
 
@@ -144,14 +145,37 @@ export async function fetchBlockHeight(): Promise<number | null> {
 }
 
 export function useMarketData(live = true) {
+  const queryClient = useQueryClient();
+
   return useQuery<MarketData>({
     queryKey: ['market-data'],
     queryFn: async () => {
-      const [{ btcPrice, goldPrice, sp500Price, brentOilPrice, us10yPrice }, blockHeight] = await Promise.all([
+      // Hydrate ticker immediately from static /markets.json on first paint if cache is empty
+      const hasCached = Boolean(queryClient.getQueryData<MarketData>(['market-data']));
+      const snapshotPromise = fetchMarketsSnapshot();
+      if (!hasCached) {
+        void snapshotPromise.then((snap) => {
+          if (snap?.ticker && !queryClient.getQueryData<MarketData>(['market-data'])) {
+            queryClient.setQueryData(['market-data'], snap.ticker);
+          }
+        });
+      }
+
+      const [{ btcPrice, goldPrice, sp500Price, brentOilPrice, us10yPrice }, blockHeight, snapshot] = await Promise.all([
         fetchHyperliquidPrices(),
         fetchBlockHeight(),
+        snapshotPromise,
       ]);
-      return { btcPrice, goldPrice, sp500Price, brentOilPrice, us10yPrice, blockHeight };
+
+      const fallback = snapshot?.ticker;
+      return {
+        btcPrice: btcPrice ?? fallback?.btcPrice ?? null,
+        goldPrice: goldPrice ?? fallback?.goldPrice ?? null,
+        sp500Price: sp500Price ?? fallback?.sp500Price ?? null,
+        brentOilPrice: brentOilPrice ?? fallback?.brentOilPrice ?? null,
+        us10yPrice: us10yPrice ?? fallback?.us10yPrice ?? null,
+        blockHeight: blockHeight ?? fallback?.blockHeight ?? null,
+      };
     },
     staleTime: 60 * 1000,
     gcTime: 30 * 60 * 1000,

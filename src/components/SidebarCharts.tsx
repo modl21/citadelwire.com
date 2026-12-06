@@ -4,6 +4,7 @@ import { useInView } from 'react-intersection-observer';
 import { Bitcoin, TrendingUp, TrendingDown, LineChart, Droplets, Landmark, Gauge } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CHART_SPANS, MARKETS, useCoinChart, useCoinStats, getChange, formatPricePrecise, formatYield, formatYieldChange, type CoinStats, type HyperliquidMarketConfig } from '@/lib/chartUtils';
+import { fetchMarketsSnapshot, isMarketsSnapshotFresh } from '@/lib/marketsSnapshot';
 import { cn } from '@/lib/utils';
 
 // IntersectionObserver respects the scrollable rail's clipping rectangle.
@@ -20,6 +21,9 @@ function formatCrosshairTimestamp(tsMs: number, spanDays: number): string {
   const d = new Date(tsMs);
   if (spanDays <= 1) {
     return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  if (spanDays >= 180) {
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
   }
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
@@ -475,41 +479,47 @@ function useMempoolStats(enabled: boolean) {
     queryKey: ['mempool-stats'],
     enabled,
     queryFn: async () => {
-      const [feesRes, difficultyRes, rewardRes] = await Promise.all([
-        fetch('https://mempool.space/api/v1/fees/recommended'),
-        fetch('https://mempool.space/api/v1/difficulty-adjustment'),
-        fetch('https://mempool.space/api/v1/mining/reward-stats/1m'),
-      ]);
+      try {
+        const [feesRes, difficultyRes, rewardRes] = await Promise.all([
+          fetch('https://mempool.space/api/v1/fees/recommended', { signal: AbortSignal.timeout(6000) }),
+          fetch('https://mempool.space/api/v1/difficulty-adjustment', { signal: AbortSignal.timeout(6000) }),
+          fetch('https://mempool.space/api/v1/mining/reward-stats/1m', { signal: AbortSignal.timeout(6000) }),
+        ]);
 
-      const fees: unknown = feesRes.ok ? await feesRes.json() : null;
-      const difficulty: unknown = difficultyRes.ok ? await difficultyRes.json() : null;
-      const reward: unknown = rewardRes.ok ? await rewardRes.json() : null;
+        const fees: unknown = feesRes.ok ? await feesRes.json() : null;
+        const difficulty: unknown = difficultyRes.ok ? await difficultyRes.json() : null;
+        const reward: unknown = rewardRes.ok ? await rewardRes.json() : null;
 
-      const fastestFee = fees && typeof fees === 'object' && typeof (fees as Record<string, unknown>).fastestFee === 'number'
-        ? (fees as Record<string, number>).fastestFee
-        : null;
+        const fastestFee = fees && typeof fees === 'object' && typeof (fees as Record<string, unknown>).fastestFee === 'number'
+          ? (fees as Record<string, number>).fastestFee
+          : null;
 
-      const difficultyRecord = difficulty && typeof difficulty === 'object' ? difficulty as Record<string, unknown> : null;
-      const difficultyChange = typeof difficultyRecord?.difficultyChange === 'number' ? difficultyRecord.difficultyChange : null;
-      const remainingTime = typeof difficultyRecord?.remainingTime === 'number' ? difficultyRecord.remainingTime : null;
-      const difficultyRemainingDays = remainingTime !== null ? remainingTime / (24 * 60 * 60 * 1000) : null;
+        const difficultyRecord = difficulty && typeof difficulty === 'object' ? difficulty as Record<string, unknown> : null;
+        const difficultyChange = typeof difficultyRecord?.difficultyChange === 'number' ? difficultyRecord.difficultyChange : null;
+        const remainingTime = typeof difficultyRecord?.remainingTime === 'number' ? difficultyRecord.remainingTime : null;
+        const difficultyRemainingDays = remainingTime !== null ? remainingTime / (24 * 60 * 60 * 1000) : null;
 
-      const rewardRecord = reward && typeof reward === 'object' ? reward as Record<string, unknown> : null;
-      const totalFee = typeof rewardRecord?.totalFee === 'string' ? Number(rewardRecord.totalFee) : NaN;
-      const totalTx = typeof rewardRecord?.totalTx === 'string' ? Number(rewardRecord.totalTx) : NaN;
-      const startBlock = typeof rewardRecord?.startBlock === 'number' ? rewardRecord.startBlock : NaN;
-      const endBlock = typeof rewardRecord?.endBlock === 'number' ? rewardRecord.endBlock : NaN;
-      const blockCount = Number.isFinite(startBlock) && Number.isFinite(endBlock) && endBlock >= startBlock
-        ? endBlock - startBlock + 1
-        : NaN;
-      const avgBlockFeesBtc = Number.isFinite(totalFee) && Number.isFinite(blockCount) && blockCount > 0
-        ? totalFee / blockCount / 100_000_000
-        : null;
-      const avgTxFeeSats = Number.isFinite(totalFee) && Number.isFinite(totalTx) && totalTx > 0
-        ? totalFee / totalTx
-        : null;
+        const rewardRecord = reward && typeof reward === 'object' ? reward as Record<string, unknown> : null;
+        const totalFee = typeof rewardRecord?.totalFee === 'string' ? Number(rewardRecord.totalFee) : NaN;
+        const totalTx = typeof rewardRecord?.totalTx === 'string' ? Number(rewardRecord.totalTx) : NaN;
+        const startBlock = typeof rewardRecord?.startBlock === 'number' ? rewardRecord.startBlock : NaN;
+        const endBlock = typeof rewardRecord?.endBlock === 'number' ? rewardRecord.endBlock : NaN;
+        const blockCount = Number.isFinite(startBlock) && Number.isFinite(endBlock) && endBlock >= startBlock
+          ? endBlock - startBlock + 1
+          : NaN;
+        const avgBlockFeesBtc = Number.isFinite(totalFee) && Number.isFinite(blockCount) && blockCount > 0
+          ? totalFee / blockCount / 100_000_000
+          : null;
+        const avgTxFeeSats = Number.isFinite(totalFee) && Number.isFinite(totalTx) && totalTx > 0
+          ? totalFee / totalTx
+          : null;
 
-      return { fastestFee, difficultyChange, difficultyRemainingDays, avgBlockFeesBtc, avgTxFeeSats };
+        return { fastestFee, difficultyChange, difficultyRemainingDays, avgBlockFeesBtc, avgTxFeeSats };
+      } catch (err) {
+        const snapshot = await fetchMarketsSnapshot();
+        if (snapshot?.mempool) return snapshot.mempool;
+        throw err;
+      }
     },
     staleTime: 30 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -548,21 +558,38 @@ function useMempoolHashrate(days: number, enabled: boolean) {
   return useQuery<number[][]>({
     queryKey: ['mempool-hashrate', days],
     queryFn: async () => {
-      const span = days === 1 ? '1d' : days === 7 ? '1w' : days === 30 ? '1m' : '6m';
-      const res = await fetch(`https://mempool.space/api/v1/mining/hashrate/${span}`);
-      if (!res.ok) throw new Error('Failed to fetch hashrate');
-      const data: unknown = await res.json();
-      if (!data || typeof data !== 'object') throw new Error('Invalid hashrate response');
-      const hashrates = Array.isArray((data as Record<string, unknown>).hashrates) ? (data as Record<string, unknown[]>).hashrates : [];
+      const snapshot = await fetchMarketsSnapshot();
+      const staticSeries = snapshot?.charts?.HASHRATE?.[String(days)];
+      const maxAge = days >= 180 ? 6 * 60 * 60 * 1000 : 45 * 60 * 1000;
+      if (staticSeries && staticSeries.length >= 2 && isMarketsSnapshotFresh(snapshot, maxAge)) {
+        return staticSeries;
+      }
 
-      return hashrates.flatMap((entry) => {
-        if (!entry || typeof entry !== 'object') return [];
-        const record = entry as Record<string, unknown>;
-        const timestamp = typeof record.timestamp === 'number' ? record.timestamp : null;
-        const avgHashrate = typeof record.avgHashrate === 'number' && Number.isFinite(record.avgHashrate) ? record.avgHashrate : null;
-        if (timestamp === null || avgHashrate === null || avgHashrate <= 0) return [];
-        return [[timestamp * 1000, avgHashrate / 1e18] as [number, number]];
-      });
+      try {
+        const span = days === 1 ? '1d' : days === 7 ? '1w' : days === 30 ? '1m' : days === 180 ? '6m' : '1y';
+        const res = await fetch(`https://mempool.space/api/v1/mining/hashrate/${span}`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) throw new Error('Failed to fetch hashrate');
+        const data: unknown = await res.json();
+        if (!data || typeof data !== 'object') throw new Error('Invalid hashrate response');
+        const hashrates = Array.isArray((data as Record<string, unknown>).hashrates) ? (data as Record<string, unknown[]>).hashrates : [];
+
+        const liveSeries = hashrates.flatMap((entry) => {
+          if (!entry || typeof entry !== 'object') return [];
+          const record = entry as Record<string, unknown>;
+          const timestamp = typeof record.timestamp === 'number' ? record.timestamp : null;
+          const avgHashrate = typeof record.avgHashrate === 'number' && Number.isFinite(record.avgHashrate) ? record.avgHashrate : null;
+          if (timestamp === null || avgHashrate === null || avgHashrate <= 0) return [];
+          return [[timestamp * 1000, avgHashrate / 1e18] as [number, number]];
+        });
+        if (liveSeries.length >= 2) return liveSeries;
+      } catch {
+        // Fall through to static snapshot
+      }
+
+      if (staticSeries && staticSeries.length >= 2) return staticSeries;
+      throw new Error('Failed to fetch hashrate');
     },
     enabled,
     staleTime: 15 * 60 * 1000,

@@ -19,6 +19,7 @@ import {
   renderOgSvgToPng,
 } from './og-card.mjs';
 import { prefetchWidgets } from './prefetch-widgets.mjs';
+import { prefetchMarkets } from './prefetch-markets.mjs';
 
 // Polyfill WebSocket for Node
 globalThis.WebSocket = WebSocket;
@@ -1495,6 +1496,7 @@ function syncPublicFeedsToDist() {
     'feed.json',
     'feed.xsl',
     'latest-feed.json',
+    'markets.json',
     'podcasts.json',
     'polymarkets.json',
     'sitemap.xml',
@@ -1582,10 +1584,11 @@ async function main() {
 
   await writeBrandOgImages();
 
-  console.log('Fetching posts from Nostr relays & prefetching widgets...');
+  console.log('Fetching posts from Nostr relays & prefetching markets/widgets...');
   const [recentPosts] = await Promise.all([
     fetchPosts(),
     prefetchWidgets(PUBLIC_DIR),
+    prefetchMarkets(PUBLIC_DIR, ARCHIVE_DIR),
   ]);
   console.log(`Fetched ${recentPosts.length} recent posts (existing archive: ${existingArchivePosts.length})`);
 

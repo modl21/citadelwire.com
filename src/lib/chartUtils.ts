@@ -1,4 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
+import {
+  fetchMarketsSnapshot,
+  getMarketSnapshotKey,
+  isMarketsSnapshotFresh,
+} from '@/lib/marketsSnapshot';
 
 const CORS_PROXY = 'https://proxy.shakespeare.diy/?url=';
 const HYPERLIQUID_INFO_URL = 'https://api.hyperliquid.xyz/info';
@@ -8,6 +13,7 @@ export const CHART_SPANS = [
   { label: '7D', days: 7 },
   { label: '30D', days: 30 },
   { label: '6M', days: 180 },
+  { label: '1Y', days: 365 },
 ] as const;
 
 export interface HyperliquidMarketConfig {
@@ -123,25 +129,54 @@ function getChartInterval(days: number): string {
   return '1d';
 }
 
+const STATIC_INTRADAY_MAX_AGE_MS = 45 * 60 * 1000;
+const STATIC_DAILY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
 export function useCoinChart(market: HyperliquidMarketConfig, days: number, enabled: boolean) {
   return useQuery<number[][]>({
     queryKey: ['coin-chart', market.coin, market.dex ?? '', days],
     queryFn: async () => {
-      const endTime = Date.now();
-      const startTime = endTime - days * DAY_MS;
-      const candles = await postHyperliquidInfo<HyperliquidCandle[]>({
-        type: 'candleSnapshot',
-        req: {
-          coin: market.coin,
-          interval: getChartInterval(days),
-          startTime,
-          endTime,
-        },
-      });
+      const snapshotKey = getMarketSnapshotKey(market.coin);
+      const snapshot = snapshotKey ? await fetchMarketsSnapshot() : null;
+      const staticSeries = snapshotKey ? snapshot?.charts?.[snapshotKey]?.[String(days)] : undefined;
+      const maxAge = days >= 180 ? STATIC_DAILY_MAX_AGE_MS : STATIC_INTRADAY_MAX_AGE_MS;
 
-      return candles
-        .map((candle) => [candle.t, Number(candle.c)] as [number, number])
-        .filter(([, close]) => Number.isFinite(close) && close > 0);
+      // Fast path: serve stitched build-time CDN snapshot (gives full 6M/1Y backfill
+      // even for newer xyz:/para: perps and avoids 20+ Hyperliquid calls per visit).
+      if (staticSeries && staticSeries.length >= 2 && isMarketsSnapshotFresh(snapshot, maxAge)) {
+        return staticSeries;
+      }
+
+      try {
+        const endTime = Date.now();
+        const startTime = endTime - days * DAY_MS;
+        const candles = await postHyperliquidInfo<HyperliquidCandle[]>({
+          type: 'candleSnapshot',
+          req: {
+            coin: market.coin,
+            interval: getChartInterval(days),
+            startTime,
+            endTime,
+          },
+        });
+
+        const liveSeries = candles
+          .map((candle) => [candle.t, Number(candle.c)] as [number, number])
+          .filter(([, close]) => Number.isFinite(close) && close > 0);
+
+        // If static 6M/1Y series has deeper historical coverage than live Hyperliquid, prefer stitched static.
+        if (days >= 180 && staticSeries && staticSeries.length > liveSeries.length) {
+          return staticSeries;
+        }
+        if (liveSeries.length >= 2) return liveSeries;
+      } catch {
+        // Fall through to static snapshot if Hyperliquid is rate-limited or unreachable
+      }
+
+      if (staticSeries && staticSeries.length >= 2) {
+        return staticSeries;
+      }
+      throw new Error(`No chart data available for ${market.coin}`);
     },
     enabled,
     staleTime: 15 * 60 * 1000,
@@ -295,7 +330,22 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
 export function useCoinStats(market: HyperliquidMarketConfig, enabled: boolean) {
   return useQuery<CoinStats>({
     queryKey: ['coin-stats', market.coin, market.dex ?? ''],
-    queryFn: () => fetchStatsForMarket(market),
+    queryFn: async () => {
+      const snapshotKey = getMarketSnapshotKey(market.coin);
+      const snapshot = snapshotKey ? await fetchMarketsSnapshot() : null;
+      const staticStats = snapshotKey ? snapshot?.stats?.[snapshotKey] : undefined;
+
+      if (staticStats && isMarketsSnapshotFresh(snapshot, STATIC_INTRADAY_MAX_AGE_MS)) {
+        return staticStats;
+      }
+
+      try {
+        return await fetchStatsForMarket(market);
+      } catch (err) {
+        if (staticStats) return staticStats;
+        throw err;
+      }
+    },
     enabled,
     staleTime: 15 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
