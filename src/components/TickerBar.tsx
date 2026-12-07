@@ -35,24 +35,27 @@ function formatBlockHeight(value: number): string {
 function formatTickerPct(value: number | null | undefined): string | null {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
   const sign = value >= 0 ? '+' : '';
-  return `${sign}${Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1)}%`;
+  return `${sign}${Math.abs(value) >= 10 ? value.toFixed(1) : value.toFixed(2)}%`;
 }
 
 type FlashDirection = 'up' | 'down' | null;
 type TickerFlashMap = Partial<Record<ActiveChartKey, FlashDirection>>;
 
-function TickerPct({ value }: { value: number | null | undefined }) {
+function TickerPctSub({ value }: { value: number | null | undefined }) {
   const formatted = formatTickerPct(value);
-  if (!formatted) return null;
   const isUp = (value ?? 0) >= 0;
   return (
     <span
       className={cn(
-        'text-[8px] sm:text-[9.5px] font-bold tabular-nums leading-none',
-        isUp ? 'text-emerald-400/90' : 'text-red-400/90',
+        'text-[8px] sm:text-[9px] font-bold tabular-nums leading-none mt-0.5',
+        !formatted
+          ? 'text-muted-foreground/30'
+          : isUp
+            ? 'text-emerald-400/90'
+            : 'text-red-400/90',
       )}
     >
-      {formatted}
+      {formatted ?? '—'}
     </span>
   );
 }
@@ -165,147 +168,168 @@ export function TickerBar({ live = true }: TickerBarProps) {
 
   return (
     <>
-      <div className="flex items-center gap-1 sm:gap-2 text-[9px] sm:text-[11px] font-medium">
+      <div className="flex items-center justify-between gap-1 sm:gap-2 text-[9.5px] sm:text-[11px] font-medium">
         {/* Block Height */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <Box className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-purple-400" />
-          {isLoading || !data?.blockHeight ? (
-            <Skeleton className="h-3 sm:h-3.5 w-14 sm:w-16" />
-          ) : (
-            <a
-              href="https://mempool.space"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-foreground font-semibold tabular-nums hover:text-purple-400 transition-colors"
-            >
-              {formatBlockHeight(data.blockHeight)}
-            </a>
-          )}
+        <div className="flex flex-col items-start shrink-0 leading-none">
+          <div className="flex items-center gap-0.5 sm:gap-1">
+            <Box className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-purple-400 shrink-0" />
+            {isLoading || !data?.blockHeight ? (
+              <Skeleton className="h-3 sm:h-3.5 w-11 sm:w-14" />
+            ) : (
+              <a
+                href="https://mempool.space"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-foreground font-semibold tabular-nums hover:text-purple-400 transition-colors"
+              >
+                {formatBlockHeight(data.blockHeight)}
+              </a>
+            )}
+          </div>
+          <span className="text-[7.5px] sm:text-[8.5px] font-semibold uppercase tracking-wider text-muted-foreground/45 leading-none mt-0.5">
+            Block
+          </span>
         </div>
 
-        <div className="w-px h-3 bg-border/50 shrink-0" />
+        <div className="w-px h-5 bg-border/45 shrink-0" />
 
         {/* BTC Price */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <Bitcoin className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-500" />
-          <span className="hidden md:inline text-muted-foreground/60">BTC</span>
-          {isLoading || !data?.btcPrice ? (
-            <Skeleton className="h-3 sm:h-3.5 w-12 sm:w-16" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveChart('BTC')}
-              className={cn(
-                'inline-flex items-baseline gap-1 rounded px-0.5 -mx-0.5 text-foreground font-semibold tabular-nums hover:text-amber-500 transition-colors duration-300 cursor-pointer touch-manipulation',
-                flashClass('BTC'),
-              )}
-            >
-              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-amber-500/50">
+        {isLoading || !data?.btcPrice ? (
+          <div className="flex flex-col items-end shrink-0 gap-1">
+            <Skeleton className="h-3 sm:h-3.5 w-11 sm:w-16" />
+            <Skeleton className="h-2 w-8" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setActiveChart('BTC')}
+            className={cn(
+              'group flex flex-col items-end shrink-0 rounded px-1 -mx-1 py-0.5 leading-none text-foreground transition-colors duration-300 cursor-pointer touch-manipulation',
+              flashClass('BTC'),
+            )}
+          >
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 font-semibold tabular-nums group-hover:text-amber-500 transition-colors">
+              <Bitcoin className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-amber-500 shrink-0" />
+              <span className="hidden sm:inline text-muted-foreground/60 font-medium">BTC</span>
+              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 group-hover:decoration-amber-500/50">
                 {formatPrice(data.btcPrice)}
               </span>
-              <TickerPct value={data.btcChange24hPct} />
-            </button>
-          )}
-        </div>
+            </span>
+            <TickerPctSub value={data.btcChange24hPct} />
+          </button>
+        )}
 
-        <div className="w-px h-3 bg-border/50 shrink-0" />
+        <div className="w-px h-5 bg-border/45 shrink-0" />
 
         {/* Gold Price */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <span className="text-yellow-500 text-[10.5px] sm:text-xs font-bold leading-none">Au</span>
-          {isLoading || !data?.goldPrice ? (
-            <Skeleton className="h-3 sm:h-3.5 w-12 sm:w-16" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveChart('XAUT')}
-              className={cn(
-                'inline-flex items-baseline gap-1 rounded px-0.5 -mx-0.5 text-foreground font-semibold tabular-nums hover:text-yellow-500 transition-colors duration-300 cursor-pointer touch-manipulation',
-                flashClass('XAUT'),
-              )}
-            >
-              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-yellow-500/50">
+        {isLoading || !data?.goldPrice ? (
+          <div className="flex flex-col items-end shrink-0 gap-1">
+            <Skeleton className="h-3 sm:h-3.5 w-10 sm:w-14" />
+            <Skeleton className="h-2 w-8" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setActiveChart('XAUT')}
+            className={cn(
+              'group flex flex-col items-end shrink-0 rounded px-1 -mx-1 py-0.5 leading-none text-foreground transition-colors duration-300 cursor-pointer touch-manipulation',
+              flashClass('XAUT'),
+            )}
+          >
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 font-semibold tabular-nums group-hover:text-yellow-500 transition-colors">
+              <span className="text-yellow-500 text-[10px] sm:text-xs font-bold leading-none shrink-0">Au</span>
+              <span className="hidden sm:inline text-muted-foreground/60 font-medium">GOLD</span>
+              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 group-hover:decoration-yellow-500/50">
                 {formatPrice(data.goldPrice)}
               </span>
-              <TickerPct value={data.goldChange24hPct} />
-            </button>
-          )}
-        </div>
+            </span>
+            <TickerPctSub value={data.goldChange24hPct} />
+          </button>
+        )}
 
-        <div className="w-px h-3 bg-border/50 shrink-0" />
+        <div className="w-px h-5 bg-border/45 shrink-0" />
 
         {/* Brent Oil Price */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <Droplets className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-orange-400" />
-          <span className="hidden md:inline text-muted-foreground/60">OIL</span>
-          {isLoading || !data?.brentOilPrice ? (
-            <Skeleton className="h-3 sm:h-3.5 w-8 sm:w-12" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveChart('BRENTOIL')}
-              className={cn(
-                'inline-flex items-baseline gap-1 rounded px-0.5 -mx-0.5 text-foreground font-semibold tabular-nums hover:text-orange-400 transition-colors duration-300 cursor-pointer touch-manipulation',
-                flashClass('BRENTOIL'),
-              )}
-            >
-              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-orange-400/50">
+        {isLoading || !data?.brentOilPrice ? (
+          <div className="flex flex-col items-end shrink-0 gap-1">
+            <Skeleton className="h-3 sm:h-3.5 w-9 sm:w-12" />
+            <Skeleton className="h-2 w-8" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setActiveChart('BRENTOIL')}
+            className={cn(
+              'group flex flex-col items-end shrink-0 rounded px-1 -mx-1 py-0.5 leading-none text-foreground transition-colors duration-300 cursor-pointer touch-manipulation',
+              flashClass('BRENTOIL'),
+            )}
+          >
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 font-semibold tabular-nums group-hover:text-orange-400 transition-colors">
+              <Droplets className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-orange-400 shrink-0" />
+              <span className="hidden sm:inline text-muted-foreground/60 font-medium">OIL</span>
+              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 group-hover:decoration-orange-400/50">
                 {formatPriceTwoDecimals(data.brentOilPrice)}
               </span>
-              <TickerPct value={data.brentOilChange24hPct} />
-            </button>
-          )}
-        </div>
+            </span>
+            <TickerPctSub value={data.brentOilChange24hPct} />
+          </button>
+        )}
 
-        <div className="w-px h-3 bg-border/50 shrink-0" />
+        <div className="w-px h-5 bg-border/45 shrink-0" />
 
         {/* S&P 500 Price */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-400" />
-          <span className="hidden md:inline text-muted-foreground/60">SPX</span>
-          {isLoading || !data?.sp500Price ? (
+        {isLoading || !data?.sp500Price ? (
+          <div className="flex flex-col items-end shrink-0 gap-1">
             <Skeleton className="h-3 sm:h-3.5 w-10 sm:w-14" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveChart('SP500')}
-              className={cn(
-                'inline-flex items-baseline gap-1 rounded px-0.5 -mx-0.5 text-foreground font-semibold tabular-nums hover:text-sky-400 transition-colors duration-300 cursor-pointer touch-manipulation',
-                flashClass('SP500'),
-              )}
-            >
-              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-sky-400/50">
+            <Skeleton className="h-2 w-8" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setActiveChart('SP500')}
+            className={cn(
+              'group flex flex-col items-end shrink-0 rounded px-1 -mx-1 py-0.5 leading-none text-foreground transition-colors duration-300 cursor-pointer touch-manipulation',
+              flashClass('SP500'),
+            )}
+          >
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 font-semibold tabular-nums group-hover:text-sky-400 transition-colors">
+              <TrendingUp className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-sky-400 shrink-0" />
+              <span className="hidden sm:inline text-muted-foreground/60 font-medium">SPX</span>
+              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 group-hover:decoration-sky-400/50">
                 {formatPrice(data.sp500Price)}
               </span>
-              <TickerPct value={data.sp500Change24hPct} />
-            </button>
-          )}
-        </div>
+            </span>
+            <TickerPctSub value={data.sp500Change24hPct} />
+          </button>
+        )}
 
-        <div className="w-px h-3 bg-border/50 shrink-0" />
+        <div className="w-px h-5 bg-border/45 shrink-0" />
 
         {/* US 10Y Treasury Yield */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <Landmark className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-violet-400" />
-          <span className="hidden md:inline text-muted-foreground/60">10Y</span>
-          {isLoading || !data?.us10yPrice ? (
-            <Skeleton className="h-3 sm:h-3.5 w-8 sm:w-12" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveChart('US10Y')}
-              className={cn(
-                'inline-flex items-baseline gap-1 rounded px-0.5 -mx-0.5 text-foreground font-semibold tabular-nums tracking-tighter hover:text-violet-400 transition-colors duration-300 cursor-pointer sm:tracking-normal touch-manipulation',
-                flashClass('US10Y'),
-              )}
-            >
-              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 hover:decoration-violet-400/50">
+        {isLoading || !data?.us10yPrice ? (
+          <div className="flex flex-col items-end shrink-0 gap-1">
+            <Skeleton className="h-3 sm:h-3.5 w-9 sm:w-12" />
+            <Skeleton className="h-2 w-8" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setActiveChart('US10Y')}
+            className={cn(
+              'group flex flex-col items-end shrink-0 rounded px-1 -mx-1 py-0.5 leading-none text-foreground transition-colors duration-300 cursor-pointer touch-manipulation',
+              flashClass('US10Y'),
+            )}
+          >
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 font-semibold tabular-nums tracking-tighter sm:tracking-normal group-hover:text-violet-400 transition-colors">
+              <Landmark className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-violet-400 shrink-0" />
+              <span className="hidden sm:inline text-muted-foreground/60 font-medium">10Y</span>
+              <span className="underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 group-hover:decoration-violet-400/50">
                 {formatYield(data.us10yPrice)}
               </span>
-              <TickerPct value={data.us10yChange24hPct} />
-            </button>
-          )}
-        </div>
+            </span>
+            <TickerPctSub value={data.us10yChange24hPct} />
+          </button>
+        )}
       </div>
 
       <MarketChartModal activeKey={activeChart} onActiveKeyChange={setActiveChart} />
