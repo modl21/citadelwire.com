@@ -13,10 +13,11 @@ import {
   getChange,
   useCoinChart,
   useCoinStats,
+  useSharedChartSpan,
   type CoinStats,
   type HyperliquidMarketConfig,
 } from '@/lib/chartUtils';
-import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useMediaQuery } from '@/hooks/useIsMobile';
 import { cn } from '@/lib/utils';
 
 export type ActiveChartKey = 'BTC' | 'XAUT' | 'BRENTOIL' | 'SP500' | 'US10Y';
@@ -177,19 +178,27 @@ const ModalStatsStrip = memo(function ModalStatsStrip({
   stats,
   currentPrice,
   isYield = false,
+  compact = false,
 }: {
   stats: CoinStats;
   currentPrice: number | null | undefined;
   isYield?: boolean;
+  compact?: boolean;
 }) {
   return (
-    <div className="border-t border-border/40 bg-muted/15 px-4 py-3 space-y-2.5">
+    <div
+      className={cn(
+        'border-t border-border/40 bg-muted/15 px-4',
+        compact ? 'py-2 space-y-1.5' : 'py-3 space-y-2.5',
+      )}
+    >
       {stats.low24h !== null && stats.high24h !== null && (
         <RangePositionBar
           low={stats.low24h}
           high={stats.high24h}
           current={currentPrice}
           isYield={isYield}
+          compact={compact}
         />
       )}
 
@@ -213,33 +222,25 @@ const ModalStatsStrip = memo(function ModalStatsStrip({
   );
 });
 
+const SHORT_VIEWPORT_QUERY = '(max-height: 520px)';
+
 interface MarketChartModalProps {
   activeKey: ActiveChartKey | null;
   onActiveKeyChange: (key: ActiveChartKey | null) => void;
 }
 
 export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartModalProps) {
-  const [storedSpanIdx, setStoredSpanIdx] = useLocalStorage<number>('citadel-wire:chart-span-idx', 2);
-  const safeSpanIdx = storedSpanIdx >= 0 && storedSpanIdx < CHART_SPANS.length ? storedSpanIdx : 2;
+  const [safeSpanIdx, setStoredSpanIdx] = useSharedChartSpan();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const isShortViewport = useMediaQuery(SHORT_VIEWPORT_QUERY);
 
   const open = activeKey !== null;
   const config = activeKey ? MARKET_MODAL_CONFIGS[activeKey] : MARKET_MODAL_CONFIGS.BTC;
   const span = CHART_SPANS[safeSpanIdx];
+  const chartHeight = isShortViewport ? 132 : 210;
 
   const { data: prices, isLoading } = useCoinChart(config.market, span.days, open);
   const { data: stats } = useCoinStats(config.market, open);
-
-  useEffect(() => {
-    const onSpanSync = (event: Event) => {
-      const next = (event as CustomEvent<number>).detail;
-      if (Number.isInteger(next) && next >= 0 && next < CHART_SPANS.length) {
-        setStoredSpanIdx(next);
-      }
-    };
-    window.addEventListener('citadel-wire:chart-span-change', onSpanSync);
-    return () => window.removeEventListener('citadel-wire:chart-span-change', onSpanSync);
-  }, [setStoredSpanIdx]);
 
   useEffect(() => {
     setHoverIdx(null);
@@ -259,7 +260,13 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onActiveKeyChange(null); }}>
-      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-lg rounded-2xl p-0 overflow-hidden bg-background border-border/60 gap-0">
+      <DialogContent
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className={cn(
+          'w-[calc(100vw-1.5rem)] rounded-2xl p-0 max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-y-contain bg-background border-border/60 gap-0 scrollbar-none',
+          isShortViewport ? 'max-w-xl' : 'max-w-lg',
+        )}
+      >
         <VisuallyHidden>
           <DialogTitle>{config.title} Price Chart</DialogTitle>
           <DialogDescription>
@@ -268,7 +275,12 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
         </VisuallyHidden>
 
         {/* 1-Tap Asset Switcher Bar */}
-        <div className="flex items-center gap-1 border-b border-border/40 bg-muted/20 px-3 py-2 pr-10 overflow-x-auto scrollbar-none">
+        <div
+          className={cn(
+            'flex items-center gap-1 border-b border-border/40 bg-muted/20 px-3 pr-10 overflow-x-auto scrollbar-none',
+            isShortViewport ? 'py-1.5' : 'py-2',
+          )}
+        >
           {MARKET_MODAL_ORDER.map((key) => {
             const item = MARKET_MODAL_CONFIGS[key];
             const isSelected = key === config.key;
@@ -278,7 +290,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                 type="button"
                 onClick={() => onActiveKeyChange(key)}
                 className={cn(
-                  'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wide transition-colors',
+                  'shrink-0 rounded-full px-2.5 py-1 min-h-[28px] text-[11px] font-bold tracking-wide transition-colors touch-manipulation select-none',
                   isSelected
                     ? item.activeAccent
                     : 'text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground',
@@ -291,8 +303,18 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
         </div>
 
         {/* Asset Header + Live Scrub Readout + Span Selector */}
-        <div className="px-4 pt-3.5 pb-3 border-b border-border/40">
-          <div className="flex items-start justify-between gap-2">
+        <div
+          className={cn(
+            'px-4 border-b border-border/40',
+            isShortViewport ? 'py-2' : 'pt-3.5 pb-3',
+          )}
+        >
+          <div
+            className={cn(
+              'flex gap-2',
+              isShortViewport ? 'items-center justify-between flex-wrap' : 'items-start justify-between',
+            )}
+          >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 {config.icon}
@@ -303,7 +325,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               </div>
 
               {activePoint ? (
-                <div className="mt-1 h-7 flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
+                <div className="mt-0.5 h-7 flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
                   <span className="text-lg sm:text-xl font-black tracking-tight tabular-nums text-foreground shrink-0">
                     {config.isYield ? formatYield(activePoint[1]) : formatPricePrecise(activePoint[1])}
                   </span>
@@ -331,7 +353,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   )}
                 </div>
               ) : (
-                <Skeleton className="mt-1 h-7 w-36" />
+                <Skeleton className="mt-0.5 h-7 w-36" />
               )}
 
               <p className="mt-0.5 text-[10px] font-medium text-muted-foreground/60 tabular-nums h-3.5">
@@ -340,41 +362,82 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   : `${span.label} · drag or hover chart to inspect`}
               </p>
             </div>
+
+            {/* Time Span Tabs — inline in short landscape viewports so modal fits above Safari chrome */}
+            {isShortViewport && (
+              <div
+                role="tablist"
+                aria-label="Chart timeframe"
+                onPointerDown={(e) => {
+                  if (e.pointerType === 'touch') e.stopPropagation();
+                }}
+                className="flex items-center gap-1 shrink-0"
+              >
+                {CHART_SPANS.map((s, i) => (
+                  <button
+                    key={s.label}
+                    type="button"
+                    role="tab"
+                    aria-selected={i === safeSpanIdx}
+                    onClick={() => setStoredSpanIdx(i)}
+                    className={cn(
+                      'rounded-md px-2.5 py-1.5 min-h-[32px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                      i === safeSpanIdx
+                        ? config.activeAccent
+                        : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                    )}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Time Span Tabs */}
-          <div className="mt-2.5 flex items-center gap-1">
-            {CHART_SPANS.map((s, i) => (
-              <button
-                key={s.label}
-                type="button"
-                onClick={() => {
-                  setStoredSpanIdx(i);
-                  window.dispatchEvent(new CustomEvent<number>('citadel-wire:chart-span-change', { detail: i }));
-                }}
-                className={cn(
-                  'rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors',
-                  i === safeSpanIdx
-                    ? config.activeAccent
-                    : 'text-muted-foreground/55 hover:bg-muted/40 hover:text-foreground',
-                )}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
+          {/* Time Span Tabs (portrait mobile & desktop) */}
+          {!isShortViewport && (
+            <div
+              role="tablist"
+              aria-label="Chart timeframe"
+              onPointerDown={(e) => {
+                if (e.pointerType === 'touch') e.stopPropagation();
+              }}
+              className="mt-2.5 flex items-center gap-1"
+            >
+              {CHART_SPANS.map((s, i) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  role="tab"
+                  aria-selected={i === safeSpanIdx}
+                  onClick={() => setStoredSpanIdx(i)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1.5 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                    i === safeSpanIdx
+                      ? config.activeAccent
+                      : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Interactive Chart Canvas */}
-        <div className="bg-background px-3 py-3" style={{ minHeight: 224 }}>
+        <div
+          className={cn('bg-background px-3', isShortViewport ? 'py-1.5' : 'py-3')}
+          style={{ minHeight: chartHeight + (isShortViewport ? 12 : 14) }}
+        >
           {isLoading || !hasSeries ? (
-            <div className="flex items-center justify-center h-[210px]">
+            <div className="flex items-center justify-center" style={{ height: chartHeight }}>
               <Skeleton className="h-full w-full rounded-lg" />
             </div>
           ) : (
             <MarketChartCanvas
               prices={prices!}
-              height={210}
+              height={chartHeight}
               accentColor={config.accentColor}
               spanDays={span.days}
               isYield={config.isYield}
@@ -391,11 +454,17 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
             stats={stats}
             currentPrice={currentPriceForRange}
             isYield={config.isYield}
+            compact={isShortViewport}
           />
         )}
 
         {/* Source Footer */}
-        <div className="flex items-center justify-between border-t border-border/40 px-4 py-2 text-[10px] text-muted-foreground/50">
+        <div
+          className={cn(
+            'flex items-center justify-between border-t border-border/40 px-4 text-[10px] text-muted-foreground/50',
+            isShortViewport ? 'py-1.5' : 'py-2',
+          )}
+        >
           <span>Historical 1Y–5Y series via Citadel Wire archive</span>
           <a
             href={config.sourceUrl}

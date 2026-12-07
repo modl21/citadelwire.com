@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
 import { Bitcoin, TrendingUp, TrendingDown, LineChart, Droplets, Landmark, Gauge, Maximize2 } from 'lucide-react';
@@ -10,6 +10,7 @@ import {
   MARKETS,
   useCoinChart,
   useCoinStats,
+  useSharedChartSpan,
   getChange,
   formatPricePrecise,
   formatYieldChange,
@@ -23,58 +24,6 @@ import {
   sliceArchiveDailySeries,
 } from '@/lib/marketsSnapshot';
 import { cn } from '@/lib/utils';
-
-const SPAN_STORAGE_KEY = 'citadel-wire:chart-span-idx';
-const SPAN_SYNC_EVENT = 'citadel-wire:chart-span-change';
-
-function readStoredSpanIdx(): number {
-  try {
-    const raw = localStorage.getItem(SPAN_STORAGE_KEY);
-    if (raw === null) return 2;
-    const parsed = Number(JSON.parse(raw));
-    return Number.isInteger(parsed) && parsed >= 0 && parsed < CHART_SPANS.length ? parsed : 2;
-  } catch {
-    return 2;
-  }
-}
-
-/** Shared timeframe selector synced across both rails and persisted in localStorage. */
-function useSharedChartSpan() {
-  const [activeIdx, setActiveIdx] = useState<number>(readStoredSpanIdx);
-
-  useEffect(() => {
-    const onCustom = (event: Event) => {
-      const next = (event as CustomEvent<number>).detail;
-      if (Number.isInteger(next) && next >= 0 && next < CHART_SPANS.length) {
-        setActiveIdx(next);
-      }
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === SPAN_STORAGE_KEY) {
-        setActiveIdx(readStoredSpanIdx());
-      }
-    };
-    window.addEventListener(SPAN_SYNC_EVENT, onCustom);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener(SPAN_SYNC_EVENT, onCustom);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
-
-  const selectIdx = useCallback((next: number) => {
-    const safe = next >= 0 && next < CHART_SPANS.length ? next : 2;
-    setActiveIdx(safe);
-    try {
-      localStorage.setItem(SPAN_STORAGE_KEY, JSON.stringify(safe));
-    } catch {
-      // Ignore storage write errors
-    }
-    window.dispatchEvent(new CustomEvent<number>(SPAN_SYNC_EVENT, { detail: safe }));
-  }, []);
-
-  return [activeIdx, selectIdx] as const;
-}
 
 // IntersectionObserver respects the scrollable rail's clipping rectangle.
 // The library pools observers; hidden rails disconnect entirely. Keep panels
@@ -107,7 +56,7 @@ function SharedSpanBar({
           aria-selected={i === activeIdx}
           onClick={() => onChange(i)}
           className={cn(
-            'rounded-lg py-0.5 text-[9.5px] xl:text-[10px] font-bold tracking-wide transition-colors text-center',
+            'rounded-lg py-0.5 text-[9.5px] xl:text-[10px] font-bold tracking-wide transition-colors text-center touch-manipulation select-none',
             i === activeIdx
               ? 'bg-amber-500/20 text-amber-400 shadow-sm'
               : 'text-muted-foreground/45 hover:text-foreground/80 hover:bg-muted/30',

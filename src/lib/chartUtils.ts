@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { MarketData } from '@/hooks/useMarketData';
 import {
@@ -20,6 +20,69 @@ export const CHART_SPANS = [
   { label: '1Y', days: 365 },
   { label: '5Y', days: 1825 },
 ] as const;
+
+const SPAN_STORAGE_KEY = 'citadel-wire:chart-span-idx';
+const spanListeners = new Set<() => void>();
+
+function readStoredSpanIdx(): number {
+  if (typeof window === 'undefined') return 2;
+  try {
+    const raw = localStorage.getItem(SPAN_STORAGE_KEY);
+    if (raw === null) return 2;
+    const parsed = Number(JSON.parse(raw));
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < CHART_SPANS.length ? parsed : 2;
+  } catch {
+    return 2;
+  }
+}
+
+let currentSpanIdx = readStoredSpanIdx();
+
+function subscribeChartSpan(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === SPAN_STORAGE_KEY) {
+      currentSpanIdx = readStoredSpanIdx();
+      listener();
+    }
+  };
+  spanListeners.add(listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    spanListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function getChartSpanSnapshot(): number {
+  return currentSpanIdx;
+}
+
+function getServerChartSpanSnapshot(): number {
+  return 2;
+}
+
+/** Shared timeframe state synced instantaneously across sidebars and chart modals. */
+export function useSharedChartSpan(): readonly [number, (nextIdx: number) => void] {
+  const activeIdx = useSyncExternalStore(
+    subscribeChartSpan,
+    getChartSpanSnapshot,
+    getServerChartSpanSnapshot,
+  );
+
+  const selectIdx = useCallback((nextIdx: number) => {
+    const safe = Number.isInteger(nextIdx) && nextIdx >= 0 && nextIdx < CHART_SPANS.length ? nextIdx : 2;
+    if (safe === currentSpanIdx) return;
+    currentSpanIdx = safe;
+    try {
+      localStorage.setItem(SPAN_STORAGE_KEY, JSON.stringify(safe));
+    } catch {
+      // Ignore storage write errors
+    }
+    spanListeners.forEach((fn) => fn());
+  }, []);
+
+  return [activeIdx, selectIdx] as const;
+}
 
 export interface HyperliquidMarketConfig {
   coin: string;
