@@ -743,7 +743,7 @@ function getFeedItemSummary(event, postType) {
   }
 
   const summary = pieces.join(' · ');
-  if (!summary) return 'CITADEL WIRE post with Nostr discussion, likes, reposts, and zaps.';
+  if (!summary) return 'Independent, high signal global news — live 24/7.';
   return truncate(summary, 280);
 }
 
@@ -1385,7 +1385,7 @@ function buildDonateHtml(appHtml) {
 
 function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
   const title = getMetaContent(previewHtml, /<title>(.*?)<\/title>/s) ?? 'CITADEL WIRE post · CITADEL WIRE';
-  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? 'CITADEL WIRE post with Nostr discussion, likes, reposts, and zaps.';
+  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? 'Independent, high signal global news — live 24/7.';
   const url = getMetaContent(previewHtml, /<meta property="og:url" content="([^"]*)"\s*\/?>(?![\s\S]*<meta property="og:url")/) ?? `${SITE_URL}/posts/${slug}`;
   const hasOgPng = existsSync(resolve(PUBLIC_DIR, 'posts', slug, 'og.png'));
   const image = hasOgPng

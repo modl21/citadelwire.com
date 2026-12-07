@@ -4,7 +4,7 @@ import { DMMessagingInterface } from '@/components/dm/DMMessagingInterface';
 const Messages = () => {
   useSeoMeta({
     title: 'Messages',
-    description: 'Private encrypted messaging on Nostr',
+    description: 'Private encrypted messaging.',
   });
 
   return (

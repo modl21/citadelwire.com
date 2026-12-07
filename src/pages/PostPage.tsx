@@ -406,7 +406,7 @@ export default function PostPage() {
   const seoTitle = event ? `${getPostTypeLabel(postType)}: ${seoHeadline} · CITADEL WIRE` : 'CITADEL WIRE post';
   const seoDescription = metaHeader
     ? metaHeader.bodyContent.replace(/\s+/g, ' ').trim().slice(0, 200)
-    : 'CITADEL WIRE post with kind 1 replies, likes, reposts and zaps.';
+    : 'Independent, high signal global news — live 24/7.';
   const postOgImage = event ? `${SITE_URL}/posts/${getPostUtcSlug(event)}/og.png` : `${SITE_URL}/og-default.png`;
 
   useSeoMeta({
