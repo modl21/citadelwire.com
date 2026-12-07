@@ -512,7 +512,7 @@ const Index = () => {
   const [, setSharedSpanIdx] = useSharedChartSpan();
   const { resetSlots } = useChartSlots();
   const [savedOnly, setSavedOnly] = useState<boolean>(() => searchParams.get('saved') === '1');
-  const [feedDensity, setFeedDensity] = useLocalStorage<FeedDensity>('citadel-wire:feed-density', 'full');
+  const [feedDensity, setFeedDensity] = useLocalStorage<FeedDensity>('citadel-wire:feed-density', 'tape');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [commandBarOpen, setCommandBarOpen] = useState(false);
   const [commandChartKey, setCommandChartKey] = useState<ActiveChartKey | null>(null);
