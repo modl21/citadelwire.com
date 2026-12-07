@@ -56,6 +56,15 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
 
   if (!visible) return null;
 
+  const railFallback = (
+    <div className="chart-rail-stack">
+      <Skeleton className="h-7 w-full rounded-xl shrink-0" />
+      <Skeleton className="chart-rail-card h-[214px] w-full rounded-xl" />
+      <Skeleton className="chart-rail-card h-[214px] w-full rounded-xl" />
+      <Skeleton className="chart-rail-card h-[214px] w-full rounded-xl" />
+    </div>
+  );
+
   return (
     <>
       <div aria-hidden="true" className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0" />
@@ -64,11 +73,11 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
         className={`chart-rail-fixed ${side === 'left' ? 'chart-rail-left' : 'chart-rail-right'} scrollbar-none`}
       >
         {armed ? (
-          <Suspense fallback={<Skeleton className="h-[240px] w-full rounded-xl" />}>
+          <Suspense fallback={railFallback}>
             <Charts enabled={visible} />
           </Suspense>
         ) : (
-          <Skeleton className="h-[240px] w-full rounded-xl" />
+          railFallback
         )}
       </aside>
     </>

@@ -628,20 +628,24 @@ body {
   position: fixed;
   top: 0;
   bottom: 0;
+  height: 100vh;
+  height: 100dvh;
   width: var(--rail-w);
   padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
-  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
-  overflow-y: auto;
+  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+  overflow-y: scroll;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  transform: translateZ(0);
   z-index: 30;
 }
 @media (min-width: 1280px) {
   .chart-rail-fixed {
     --rail-w: 260px;
     --rail-pad: 1.5rem;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
 @media (min-width: 1536px) {
@@ -655,4 +659,37 @@ body {
 }
 .chart-rail-right {
   right: max(calc(var(--rail-pad) + env(safe-area-inset-right, 0px)), calc(50% - 22.5rem - var(--rail-w)));
+}
+
+/* On short viewports (e.g. iPhone landscape), stack cards naturally so iOS WebKit computes
+   exact intrinsic scrollHeight and enables native momentum scrolling. On tall desktop screens,
+   flex-distribute all 3 cards cleanly across 100% of the viewport height with zero cutoff. */
+.chart-rail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.chart-rail-card {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.chart-rail-canvas {
+  height: 96px;
+}
+@media (min-width: 1280px) and (min-height: 720px) {
+  .chart-rail-stack {
+    min-height: 100%;
+  }
+  .chart-rail-card {
+    flex: 1 1 0%;
+    flex-shrink: 1;
+    min-height: 214px;
+    max-height: 340px;
+  }
+  .chart-rail-canvas {
+    height: auto;
+    flex: 1 1 0%;
+    min-height: 86px;
+  }
 }

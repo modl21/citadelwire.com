@@ -269,7 +269,7 @@ function MarketChartCard({
   return (
     <div
       ref={ref}
-      className="flex-1 min-h-[214px] max-h-[340px] flex flex-col rounded-xl border border-border/30 bg-card/80 overflow-hidden"
+      className="chart-rail-card rounded-xl border border-border/30 bg-card/80 overflow-hidden"
     >
       {/* Compact Header */}
       <div className="shrink-0 px-2.5 py-1.5 border-b border-border/20 flex items-center gap-1.5">
@@ -297,7 +297,7 @@ function MarketChartCard({
       </div>
 
       {/* Auto-scaling Chart Area */}
-      <div className="flex-1 min-h-[86px] px-1 py-1">
+      <div className="chart-rail-canvas px-1 py-1">
         {isLoading || !prices ? (
           <div className="flex items-center justify-center h-full px-1.5 py-1">
             <Skeleton className="h-full w-full rounded" />
@@ -553,7 +553,7 @@ function MempoolHashrateCard({
   return (
     <div
       ref={ref}
-      className="flex-1 min-h-[214px] max-h-[340px] flex flex-col rounded-xl border border-border/30 bg-card/80 overflow-hidden"
+      className="chart-rail-card rounded-xl border border-border/30 bg-card/80 overflow-hidden"
     >
       {/* Compact Header */}
       <div className="shrink-0 px-2.5 py-1.5 border-b border-border/20 flex items-center gap-1.5">
@@ -570,7 +570,7 @@ function MempoolHashrateCard({
       </div>
 
       {/* Auto-scaling Chart Area */}
-      <div className="flex-1 min-h-[86px] px-1 py-1">
+      <div className="chart-rail-canvas px-1 py-1">
         {isLoading || !hashrateSeries || hashrateSeries.length < 2 ? (
           <div className="flex items-center justify-center h-full px-1.5 py-1">
             <Skeleton className="h-full w-full rounded" />
@@ -657,7 +657,7 @@ export const BTCSidebarCharts = memo(function BTCSidebarCharts({ enabled = true 
   const span = CHART_SPANS[activeIdx];
 
   return (
-    <div className="flex min-h-full flex-col gap-2">
+    <div className="chart-rail-stack">
       <SharedSpanBar activeIdx={activeIdx} onChange={setActiveIdx} />
 
       <MarketChartCard
@@ -708,7 +708,7 @@ export const XAUTSidebarCharts = memo(function XAUTSidebarCharts({ enabled = tru
   const span = CHART_SPANS[activeIdx];
 
   return (
-    <div className="flex min-h-full flex-col gap-2">
+    <div className="chart-rail-stack">
       <SharedSpanBar activeIdx={activeIdx} onChange={setActiveIdx} />
 
       <MarketChartCard
