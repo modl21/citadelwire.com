@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Bitcoin, Droplets, ExternalLink, Landmark, TrendingDown, TrendingUp } from 'lucide-react';
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -13,6 +13,7 @@ import {
   getChange,
   useCoinChart,
   useCoinStats,
+  type CoinStats,
   type HyperliquidMarketConfig,
 } from '@/lib/chartUtils';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -172,6 +173,46 @@ export function RangePositionBar({
   );
 }
 
+const ModalStatsStrip = memo(function ModalStatsStrip({
+  stats,
+  currentPrice,
+  isYield = false,
+}: {
+  stats: CoinStats;
+  currentPrice: number | null | undefined;
+  isYield?: boolean;
+}) {
+  return (
+    <div className="border-t border-border/40 bg-muted/15 px-4 py-3 space-y-2.5">
+      {stats.low24h !== null && stats.high24h !== null && (
+        <RangePositionBar
+          low={stats.low24h}
+          high={stats.high24h}
+          current={currentPrice}
+          isYield={isYield}
+        />
+      )}
+
+      <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+        <PctCell label="24h" value={stats.priceChangePct24h} />
+        <PctCell label="7d" value={stats.priceChangePct7d} />
+        <PctCell label="30d" value={stats.priceChangePct30d} />
+        <PctCell label="1Y" value={stats.priceChangePct1y} />
+        <PctCell label="5Y" value={stats.priceChangePct5y} />
+      </div>
+
+      {stats.volume24h !== null && (
+        <div className="flex items-center justify-between text-[11px] pt-0.5">
+          <span className="text-muted-foreground/60 font-medium">24h Volume</span>
+          <span className="font-bold tabular-nums text-foreground/90">
+            {formatCompactUsd(stats.volume24h)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+});
+
 interface MarketChartModalProps {
   activeKey: ActiveChartKey | null;
   onActiveKeyChange: (key: ActiveChartKey | null) => void;
@@ -251,21 +292,21 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               </div>
 
               {activePoint ? (
-                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                  <span className="text-xl font-black tracking-tight tabular-nums text-foreground">
+                <div className="mt-1 h-7 flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
+                  <span className="text-lg sm:text-xl font-black tracking-tight tabular-nums text-foreground shrink-0">
                     {config.isYield ? formatYield(activePoint[1]) : formatPricePrecise(activePoint[1])}
                   </span>
                   {activeChange && (
                     <span
                       className={cn(
-                        'inline-flex items-center gap-1 text-xs font-bold tabular-nums',
+                        'inline-flex items-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-bold tabular-nums min-w-0 truncate',
                         activeChange.isUp ? 'text-emerald-400' : 'text-red-400',
                       )}
                     >
                       {activeChange.isUp ? (
-                        <TrendingUp className="h-3.5 w-3.5" />
+                        <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
                       ) : (
-                        <TrendingDown className="h-3.5 w-3.5" />
+                        <TrendingDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
                       )}
                       <span>
                         {config.isYield
@@ -279,7 +320,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   )}
                 </div>
               ) : (
-                <Skeleton className="mt-1.5 h-6 w-36" />
+                <Skeleton className="mt-1 h-7 w-36" />
               )}
 
               <p className="mt-0.5 text-[10px] font-medium text-muted-foreground/60 tabular-nums h-3.5">
@@ -332,33 +373,11 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
 
         {/* Key Stats Strip (Full Mobile & Desktop Parity) */}
         {stats && (
-          <div className="border-t border-border/40 bg-muted/15 px-4 py-3 space-y-2.5">
-            {stats.low24h !== null && stats.high24h !== null && (
-              <RangePositionBar
-                low={stats.low24h}
-                high={stats.high24h}
-                current={currentPriceForRange}
-                isYield={config.isYield}
-              />
-            )}
-
-            <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
-              <PctCell label="24h" value={stats.priceChangePct24h} />
-              <PctCell label="7d" value={stats.priceChangePct7d} />
-              <PctCell label="30d" value={stats.priceChangePct30d} />
-              <PctCell label="1Y" value={stats.priceChangePct1y} />
-              <PctCell label="5Y" value={stats.priceChangePct5y} />
-            </div>
-
-            {stats.volume24h !== null && (
-              <div className="flex items-center justify-between text-[11px] pt-0.5">
-                <span className="text-muted-foreground/60 font-medium">24h Volume</span>
-                <span className="font-bold tabular-nums text-foreground/90">
-                  {formatCompactUsd(stats.volume24h)}
-                </span>
-              </div>
-            )}
-          </div>
+          <ModalStatsStrip
+            stats={stats}
+            currentPrice={currentPriceForRange}
+            isYield={config.isYield}
+          />
         )}
 
         {/* Source Footer */}

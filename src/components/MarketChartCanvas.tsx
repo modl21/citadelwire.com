@@ -64,6 +64,8 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const hoverIdxRef = useRef<number | null>(null);
   const isPointerDownRef = useRef(false);
+  const isTouchActiveRef = useRef(false);
+  const scrubFrameRef = useRef(0);
   const touchGestureRef = useRef<{ x: number; y: number; mode: 'undecided' | 'scrub' | 'scroll' } | null>(null);
 
   const notifyHover = useCallback(
@@ -340,31 +342,45 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
       if (!container || prices.length < 2) return;
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0) return;
-      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const padLeft = expanded ? 6 : 2;
+      const padRight = expanded ? 8 : 6;
+      const chartW = Math.max(10, rect.width - padLeft - padRight);
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left - padLeft) / chartW));
       const idx = Math.round(pct * (prices.length - 1));
       if (hoverIdxRef.current !== idx) {
-        notifyHover(idx);
-        draw();
+        hoverIdxRef.current = idx;
+        cancelAnimationFrame(scrubFrameRef.current);
+        scrubFrameRef.current = requestAnimationFrame(() => {
+          draw();
+          onHoverIndexChange?.(hoverIdxRef.current);
+        });
       }
     },
-    [prices.length, notifyHover, draw],
+    [prices.length, expanded, draw, onHoverIndexChange],
   );
+
+  const clearHover = useCallback(() => {
+    isPointerDownRef.current = false;
+    isTouchActiveRef.current = false;
+    touchGestureRef.current = null;
+    cancelAnimationFrame(scrubFrameRef.current);
+    if (hoverIdxRef.current !== null) {
+      notifyHover(null);
+      draw();
+    }
+  }, [notifyHover, draw]);
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
+      // Expanded modal uses native non-passive Touch Events for touch pointers
+      // to bypass Radix Dialog's react-remove-scroll & iOS setPointerCapture bugs.
+      if (expanded && event.pointerType === 'touch') return;
       isPointerDownRef.current = true;
       if (!expanded && event.pointerType === 'touch') {
         // Defer compact sidebar touch scrubbing until horizontal intent is clear
         // so vertical rail scrolling on iOS starts with zero JS/repaint interference.
         touchGestureRef.current = { x: event.clientX, y: event.clientY, mode: 'undecided' };
         return;
-      }
-      if (expanded && event.currentTarget.setPointerCapture) {
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // Ignore pointer capture errors
-        }
       }
       updateIndexFromClientX(event.clientX);
     },
@@ -374,22 +390,21 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (event.pointerType === 'touch') {
+        if (expanded) return;
         if (!isPointerDownRef.current) return;
-        if (!expanded) {
-          const gesture = touchGestureRef.current;
-          if (!gesture || gesture.mode === 'scroll') return;
-          if (gesture.mode === 'undecided') {
-            const dx = Math.abs(event.clientX - gesture.x);
-            const dy = Math.abs(event.clientY - gesture.y);
-            if (dy > 6 && dy >= dx) {
-              gesture.mode = 'scroll';
-              return;
-            }
-            if (dx > 8 && dx > dy * 1.4) {
-              gesture.mode = 'scrub';
-            } else {
-              return;
-            }
+        const gesture = touchGestureRef.current;
+        if (!gesture || gesture.mode === 'scroll') return;
+        if (gesture.mode === 'undecided') {
+          const dx = Math.abs(event.clientX - gesture.x);
+          const dy = Math.abs(event.clientY - gesture.y);
+          if (dy > 6 && dy >= dx) {
+            gesture.mode = 'scroll';
+            return;
+          }
+          if (dx > 8 && dx > dy * 1.4) {
+            gesture.mode = 'scrub';
+          } else {
+            return;
           }
         }
       }
@@ -398,18 +413,71 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
     [expanded, updateIndexFromClientX],
   );
 
-  const clearHover = useCallback(() => {
-    isPointerDownRef.current = false;
-    touchGestureRef.current = null;
-    if (hoverIdxRef.current !== null) {
-      notifyHover(null);
-      draw();
-    }
-  }, [notifyHover, draw]);
+  const handlePointerUpOrCancel = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (expanded && event.pointerType === 'touch') return;
+      clearHover();
+    },
+    [expanded, clearHover],
+  );
+
+  const handlePointerLeave = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'touch' || isTouchActiveRef.current) return;
+      clearHover();
+    },
+    [clearHover],
+  );
+
+  // Native non-passive Touch Events for expanded modal charts:
+  // 1) stopPropagation() prevents Radix Dialog's react-remove-scroll listener from cancelling drags on iOS
+  // 2) Touch targets stay locked to the touchstart element even if the user's thumb drifts vertically off-canvas
+  useEffect(() => {
+    if (!expanded || !enabled) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      e.stopPropagation();
+      e.preventDefault();
+      isTouchActiveRef.current = true;
+      updateIndexFromClientX(e.touches[0].clientX);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!isTouchActiveRef.current || e.touches.length < 1) return;
+      e.stopPropagation();
+      e.preventDefault();
+      updateIndexFromClientX(e.touches[0].clientX);
+    };
+
+    const onTouchEnd = () => {
+      if (!isTouchActiveRef.current) return;
+      clearHover();
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [expanded, enabled, updateIndexFromClientX, clearHover]);
 
   useEffect(() => {
+    cancelAnimationFrame(scrubFrameRef.current);
     notifyHover(null);
   }, [prices, notifyHover]);
+
+  useEffect(() => {
+    return () => cancelAnimationFrame(scrubFrameRef.current);
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -432,9 +500,9 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
       ref={containerRef}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={clearHover}
-      onPointerCancel={clearHover}
-      onPointerLeave={clearHover}
+      onPointerUp={handlePointerUpOrCancel}
+      onPointerCancel={handlePointerUpOrCancel}
+      onPointerLeave={handlePointerLeave}
       className={`w-full cursor-crosshair select-none ${expanded ? 'touch-none' : 'h-full touch-pan-y'}`}
       style={height ? { height } : undefined}
     >
