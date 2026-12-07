@@ -297,13 +297,6 @@ async function fetchMempoolData(needsHashrate5yBackfill = false, nowMs = Date.no
   };
 }
 
-function findSpotPairIndex(meta, tokenName) {
-  const token = meta?.tokens?.find((item) => item.name === tokenName);
-  if (!token) return null;
-  const pair = meta?.universe?.find((item) => item.tokens?.[0] === token.index && item.tokens?.[1] === 0);
-  return pair?.index ?? null;
-}
-
 /**
  * Prefetch all market charts (24H, 7D, 30D, 6M, 1Y, 5Y), Key Stats, live ticker,
  * mempool stats, and permanently backfill daily price series into public/archive/prices.json.
@@ -314,9 +307,8 @@ export async function prefetchMarkets(publicDir, archiveDir) {
   const existingDaily = readExistingPriceArchive(archiveDir);
   const nextDaily = { ...existingDaily };
 
-  // 1. Fetch Hyperliquid meta snapshots + mempool data in parallel
-  const [spotMetaRes, mainPerpRes, xyzPerpRes, paraPerpRes, mempoolData] = await Promise.all([
-    postHyperliquid({ type: 'spotMetaAndAssetCtxs' }).catch(() => null),
+  // 1. Fetch Hyperliquid perp meta snapshots + mempool data in parallel
+  const [mainPerpRes, xyzPerpRes, paraPerpRes, mempoolData] = await Promise.all([
     postHyperliquid({ type: 'metaAndAssetCtxs' }).catch(() => null),
     postHyperliquid({ type: 'metaAndAssetCtxs', dex: 'xyz' }).catch(() => null),
     postHyperliquid({ type: 'metaAndAssetCtxs', dex: 'para' }).catch(() => null),
@@ -328,14 +320,6 @@ export async function prefetchMarkets(publicDir, archiveDir) {
     xyz: xyzPerpRes,
     para: paraPerpRes,
   };
-
-  // Extract ticker spot prices
-  const spotMeta = spotMetaRes?.[0];
-  const spotContexts = spotMetaRes?.[1] || [];
-  const btcSpotIdx = findSpotPairIndex(spotMeta, 'UBTC');
-  const goldSpotIdx = findSpotPairIndex(spotMeta, 'XAUT0');
-  const btcSpotCtx = btcSpotIdx !== null ? spotContexts.find((c) => c.coin === `@${btcSpotIdx}`) : undefined;
-  const goldSpotCtx = goldSpotIdx !== null ? spotContexts.find((c) => c.coin === `@${goldSpotIdx}`) : undefined;
 
   const getPerpContext = (coin, dex = '') => {
     const pair = perpByDex[dex];
@@ -351,8 +335,8 @@ export async function prefetchMarkets(publicDir, archiveDir) {
   const goldPerpCtx = getPerpContext('xyz:GOLD', 'xyz');
 
   const ticker = {
-    btcPrice: parseNumber(btcSpotCtx?.midPx ?? btcSpotCtx?.markPx ?? btcPerpCtx?.midPx ?? btcPerpCtx?.markPx),
-    goldPrice: parseNumber(goldSpotCtx?.midPx ?? goldSpotCtx?.markPx ?? goldPerpCtx?.midPx ?? goldPerpCtx?.markPx),
+    btcPrice: parseNumber(btcPerpCtx?.midPx ?? btcPerpCtx?.markPx ?? btcPerpCtx?.oraclePx),
+    goldPrice: parseNumber(goldPerpCtx?.midPx ?? goldPerpCtx?.markPx ?? goldPerpCtx?.oraclePx),
     sp500Price: parseNumber(sp500Ctx?.midPx ?? sp500Ctx?.markPx ?? sp500Ctx?.oraclePx),
     brentOilPrice: parseNumber(brentCtx?.midPx ?? brentCtx?.markPx ?? brentCtx?.oraclePx),
     us10yPrice: parseNumber(us10yCtx?.midPx ?? us10yCtx?.markPx ?? us10yCtx?.oraclePx),

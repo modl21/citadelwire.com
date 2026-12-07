@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { MarketData } from '@/hooks/useMarketData';
 import {
   fetchDailyPriceArchive,
   fetchMarketsSnapshot,
@@ -209,8 +210,90 @@ async function fetchYahooDaily5y(symbol: string): Promise<number[][]> {
 const STATIC_INTRADAY_MAX_AGE_MS = 45 * 60 * 1000;
 const STATIC_DAILY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
+function getLiveTickerPriceForCoin(marketData: MarketData | undefined, coin: string): number | null {
+  if (!marketData) return null;
+  switch (coin) {
+    case 'BTC':
+      return marketData.btcPrice;
+    case 'xyz:GOLD':
+      return marketData.goldPrice;
+    case 'xyz:SP500':
+      return marketData.sp500Price;
+    case 'xyz:BRENTOIL':
+      return marketData.brentOilPrice;
+    case 'para:10Y':
+      return marketData.us10yPrice;
+    default:
+      return null;
+  }
+}
+
+/** Subscribe to the live 60s Hyperliquid ticker cache without triggering extra fetches. */
+function useLiveMarketPrice(coin: string): number | null {
+  const { data } = useQuery<MarketData>({
+    queryKey: ['market-data'],
+    queryFn: () => {
+      throw new Error('market-data cache observer only');
+    },
+    enabled: false,
+  });
+  return getLiveTickerPriceForCoin(data, coin);
+}
+
+function utcDayKey(tsMs: number): string {
+  const d = new Date(tsMs);
+  return `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
+}
+
+/** Stitch Yahoo historical backfill with Hyperliquid daily candles (Hyperliquid always wins on overlapping days). */
+function stitchYahooWithHyperliquid(yahooPoints: number[][], hlPoints: number[][]): number[][] {
+  const byDay = new Map<string, [number, number]>();
+  for (const pt of yahooPoints) {
+    if (pt.length >= 2 && Number.isFinite(pt[1]) && pt[1] > 0) {
+      byDay.set(utcDayKey(pt[0]), [pt[0], pt[1]]);
+    }
+  }
+  for (const pt of hlPoints) {
+    if (pt.length >= 2 && Number.isFinite(pt[1]) && pt[1] > 0) {
+      byDay.set(utcDayKey(pt[0]), [pt[0], pt[1]]);
+    }
+  }
+  return Array.from(byDay.values()).sort((a, b) => a[0] - b[0]);
+}
+
+/** Pin the live Hyperliquid ticker price onto the rightmost point so charts & ticker always match 1:1. */
+function pinLivePriceToSeries(
+  series: number[][] | undefined,
+  livePrice: number | null,
+  days: number,
+): number[][] | undefined {
+  if (!series || series.length < 2 || livePrice === null || !Number.isFinite(livePrice) || livePrice <= 0) {
+    return series;
+  }
+  const last = series[series.length - 1];
+  if (Math.abs(last[1] - livePrice) < 1e-9) {
+    return series;
+  }
+
+  const now = Date.now();
+  const sameBucketMs =
+    days <= 1
+      ? 60 * 60 * 1000
+      : days <= 7
+        ? 4 * 60 * 60 * 1000
+        : days <= 30
+          ? 12 * 60 * 60 * 1000
+          : DAY_MS;
+
+  if (now - last[0] <= sameBucketMs) {
+    return [...series.slice(0, -1), [Math.max(last[0], now), livePrice]];
+  }
+  return [...series, [now, livePrice]];
+}
+
 export function useCoinChart(market: HyperliquidMarketConfig, days: number, enabled: boolean) {
   const snapshotKey = getMarketSnapshotKey(market.coin);
+  const livePrice = useLiveMarketPrice(market.coin);
 
   const baseQuery = useQuery<number[][]>({
     queryKey: ['coin-chart', market.coin, market.dex ?? '', days],
@@ -225,11 +308,28 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
         return staticSeries;
       }
 
-      // Multi-year spans (>1Y): Hyperliquid lacks 5Y history, so fetch full daily 5Y from Yahoo
+      // Multi-year spans (>1Y): stitch Hyperliquid 1d candles on top of Yahoo 5Y backfill
+      // so Hyperliquid is used for all available history and Yahoo only fills older gaps.
       if (days > 365 && market.yahooSymbol) {
-        const yahooSeries = await fetchYahooDaily5y(market.yahooSymbol);
-        if (yahooSeries.length >= 2) {
-          return yahooSeries;
+        const endTime = Date.now();
+        const [yahooSeries, hlCandles] = await Promise.all([
+          fetchYahooDaily5y(market.yahooSymbol),
+          postHyperliquidInfo<HyperliquidCandle[]>({
+            type: 'candleSnapshot',
+            req: {
+              coin: market.coin,
+              interval: '1d',
+              startTime: endTime - 366 * DAY_MS,
+              endTime,
+            },
+          }).catch(() => [] as HyperliquidCandle[]),
+        ]);
+        const hlDaily = hlCandles
+          .map((candle) => [candle.t, Number(candle.c)] as [number, number])
+          .filter(([, close]) => Number.isFinite(close) && close > 0);
+        const stitched = stitchYahooWithHyperliquid(yahooSeries, hlDaily);
+        if (stitched.length >= 2) {
+          return stitched;
         }
         if (staticSeries && staticSeries.length >= 2) {
           return staticSeries;
@@ -256,6 +356,15 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
         // If static 6M/1Y/5Y series has deeper historical coverage than live Hyperliquid, prefer stitched static.
         if (days >= 180 && staticSeries && staticSeries.length > liveSeries.length) {
           return staticSeries;
+        }
+        // In live fallback for 6M/1Y on newer Hyperliquid perps, backfill missing earlier days from Yahoo.
+        if (days >= 180 && liveSeries.length < Math.floor(days * 0.5) && market.yahooSymbol) {
+          const yahooSeries = await fetchYahooDaily5y(market.yahooSymbol);
+          const yahooWindow = yahooSeries.filter(([ts]) => ts >= startTime);
+          const stitched = stitchYahooWithHyperliquid(yahooWindow, liveSeries);
+          if (stitched.length > liveSeries.length) {
+            return stitched;
+          }
         }
         if (liveSeries.length >= 2) return liveSeries;
       } catch {
@@ -293,16 +402,17 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
   const data = useMemo(() => {
     const base = baseQuery.data;
     const daily = days > 365 ? dailyArchiveQuery.data : null;
+    let resolved = base;
     if (daily && daily.length > (base?.length ?? 0)) {
       const latestBase = base?.[base.length - 1];
       const latestDaily = daily[daily.length - 1];
-      if (latestBase && latestDaily && latestBase[0] > latestDaily[0]) {
-        return [...daily, latestBase];
-      }
-      return daily;
+      resolved =
+        latestBase && latestDaily && latestBase[0] > latestDaily[0]
+          ? [...daily, latestBase]
+          : daily;
     }
-    return base;
-  }, [baseQuery.data, dailyArchiveQuery.data, days]);
+    return pinLivePriceToSeries(resolved, livePrice, days);
+  }, [baseQuery.data, dailyArchiveQuery.data, days, livePrice]);
 
   return {
     ...baseQuery,
@@ -492,7 +602,9 @@ function enrichStatsFromSnapshot(
 }
 
 export function useCoinStats(market: HyperliquidMarketConfig, enabled: boolean) {
-  return useQuery<CoinStats>({
+  const livePrice = useLiveMarketPrice(market.coin);
+
+  const query = useQuery<CoinStats>({
     queryKey: ['coin-stats', market.coin, market.dex ?? ''],
     queryFn: async () => {
       const snapshotKey = getMarketSnapshotKey(market.coin);
@@ -519,4 +631,22 @@ export function useCoinStats(market: HyperliquidMarketConfig, enabled: boolean) 
     retry: 1,
     refetchOnMount: false,
   });
+
+  const data = useMemo(() => {
+    const base = query.data;
+    if (!base || livePrice === null || !Number.isFinite(livePrice) || livePrice <= 0) {
+      return base;
+    }
+    return {
+      ...base,
+      currentPrice: livePrice,
+      high24h: base.high24h !== null ? Math.max(base.high24h, livePrice) : null,
+      low24h: base.low24h !== null ? Math.min(base.low24h, livePrice) : null,
+    };
+  }, [query.data, livePrice]);
+
+  return {
+    ...query,
+    data,
+  };
 }

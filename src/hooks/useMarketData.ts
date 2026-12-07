@@ -13,28 +13,6 @@ export interface MarketData {
   blockHeight: number | null;
 }
 
-interface HyperliquidSpotToken {
-  name: string;
-  index: number;
-}
-
-interface HyperliquidSpotUniverseItem {
-  name: string;
-  index: number;
-  tokens: number[];
-}
-
-interface HyperliquidSpotMeta {
-  tokens: HyperliquidSpotToken[];
-  universe: HyperliquidSpotUniverseItem[];
-}
-
-interface HyperliquidSpotAssetContext {
-  coin: string;
-  midPx?: string;
-  markPx?: string;
-}
-
 interface HyperliquidPerpUniverseItem {
   name: string;
 }
@@ -49,7 +27,6 @@ interface HyperliquidPerpMeta {
   universe: HyperliquidPerpUniverseItem[];
 }
 
-type HyperliquidSpotMetaAndAssetCtxs = [HyperliquidSpotMeta, HyperliquidSpotAssetContext[]];
 type HyperliquidMetaAndAssetCtxs = [HyperliquidPerpMeta, HyperliquidPerpAssetContext[]];
 
 function withTimeout(ms: number): AbortSignal {
@@ -67,25 +44,28 @@ async function fetchWithProxyFallback(url: string, timeoutMs: number): Promise<R
   return fetch(`${CORS_PROXY}${encodeURIComponent(url)}`, { signal: withTimeout(timeoutMs) });
 }
 
-function parsePrice(value: string | undefined): number | null {
+function parsePrice(value: string | null | undefined): number | null {
   if (!value) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-function findSpotPairIndex(meta: HyperliquidSpotMeta, tokenName: string): number | null {
-  const token = meta.tokens.find((item) => item.name === tokenName);
-  if (!token) return null;
-
-  const pair = meta.universe.find((item) => item.tokens[0] === token.index && item.tokens[1] === 0);
-  return pair?.index ?? null;
+function findPerpContext(
+  data: HyperliquidMetaAndAssetCtxs,
+  coin: string,
+): HyperliquidPerpAssetContext | undefined {
+  const [meta, contexts] = data;
+  const index = meta.universe.findIndex((item) => item.name === coin);
+  return index >= 0 ? contexts[index] : undefined;
 }
 
 async function fetchHyperliquidPrices(): Promise<Pick<MarketData, 'btcPrice' | 'goldPrice' | 'sp500Price' | 'brentOilPrice' | 'us10yPrice'>> {
   try {
-    const [spotData, xyzPerpData, paraPerpData] = await Promise.all([
-      postHyperliquidInfo<HyperliquidSpotMetaAndAssetCtxs>(
-        { type: 'spotMetaAndAssetCtxs' },
+    // Quote the exact same Hyperliquid perp markets used by charts & Key Stats
+    // (BTC, xyz:GOLD, xyz:SP500, xyz:BRENTOIL, para:10Y) so ticker and charts stay 1:1 aligned.
+    const [mainPerpData, xyzPerpData, paraPerpData] = await Promise.all([
+      postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>(
+        { type: 'metaAndAssetCtxs' },
         5000,
       ),
       postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>(
@@ -97,32 +77,16 @@ async function fetchHyperliquidPrices(): Promise<Pick<MarketData, 'btcPrice' | '
         5000,
       ),
     ]);
-    const [spotMeta, spotContexts] = spotData;
-    const [xyzPerpMeta, xyzPerpContexts] = xyzPerpData;
-    const [paraPerpMeta, paraPerpContexts] = paraPerpData;
 
-    // Hyperliquid spot mids are keyed as @{universe index}. The UI-facing BTC
-    // market is UBTC/USDC, while XAUT0/USDC is the tokenized gold market.
-    const btcPairIndex = findSpotPairIndex(spotMeta, 'UBTC');
-    const goldPairIndex = findSpotPairIndex(spotMeta, 'XAUT0');
-
-    const btcContext = btcPairIndex === null
-      ? undefined
-      : spotContexts.find((context) => context.coin === `@${btcPairIndex}`);
-    const goldContext = goldPairIndex === null
-      ? undefined
-      : spotContexts.find((context) => context.coin === `@${goldPairIndex}`);
-
-    const sp500Index = xyzPerpMeta.universe.findIndex((item) => item.name === 'xyz:SP500');
-    const brentOilIndex = xyzPerpMeta.universe.findIndex((item) => item.name === 'xyz:BRENTOIL');
-    const us10yIndex = paraPerpMeta.universe.findIndex((item) => item.name === 'para:10Y');
-    const sp500Context = sp500Index >= 0 ? xyzPerpContexts[sp500Index] : undefined;
-    const brentOilContext = brentOilIndex >= 0 ? xyzPerpContexts[brentOilIndex] : undefined;
-    const us10yContext = us10yIndex >= 0 ? paraPerpContexts[us10yIndex] : undefined;
+    const btcContext = findPerpContext(mainPerpData, 'BTC');
+    const goldContext = findPerpContext(xyzPerpData, 'xyz:GOLD');
+    const sp500Context = findPerpContext(xyzPerpData, 'xyz:SP500');
+    const brentOilContext = findPerpContext(xyzPerpData, 'xyz:BRENTOIL');
+    const us10yContext = findPerpContext(paraPerpData, 'para:10Y');
 
     return {
-      btcPrice: parsePrice(btcContext?.midPx ?? btcContext?.markPx),
-      goldPrice: parsePrice(goldContext?.midPx ?? goldContext?.markPx),
+      btcPrice: parsePrice(btcContext?.midPx ?? btcContext?.markPx ?? btcContext?.oraclePx),
+      goldPrice: parsePrice(goldContext?.midPx ?? goldContext?.markPx ?? goldContext?.oraclePx),
       sp500Price: parsePrice(sp500Context?.midPx ?? sp500Context?.markPx ?? sp500Context?.oraclePx),
       brentOilPrice: parsePrice(brentOilContext?.midPx ?? brentOilContext?.markPx ?? brentOilContext?.oraclePx),
       us10yPrice: parsePrice(us10yContext?.midPx ?? us10yContext?.markPx ?? us10yContext?.oraclePx),
