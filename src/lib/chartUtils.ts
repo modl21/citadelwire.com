@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  fetchDailyPriceArchive,
   fetchMarketsSnapshot,
   getMarketSnapshotKey,
   isMarketsSnapshotFresh,
+  sliceArchiveDailySeries,
 } from '@/lib/marketsSnapshot';
 
 const CORS_PROXY = 'https://proxy.shakespeare.diy/?url=';
@@ -149,10 +152,10 @@ const cachedYahooResponses = new Map<string, { expiresAt: number; data: number[]
 const YAHOO_CACHE_TTL_MS = 30 * 60 * 1000;
 
 /**
- * Live fallback for multi-year (>1Y) series when the build-time /markets.json
- * snapshot is absent or does not yet include the 5Y series.
+ * Live fallback for multi-year (>1Y) daily series when the build-time
+ * /markets.json and /archive/prices.json snapshots are absent or incomplete.
  */
-async function fetchYahooWeekly5y(symbol: string): Promise<number[][]> {
+async function fetchYahooDaily5y(symbol: string): Promise<number[][]> {
   const cached = cachedYahooResponses.get(symbol);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
@@ -161,7 +164,7 @@ async function fetchYahooWeekly5y(symbol: string): Promise<number[][]> {
   const existing = pendingYahooRequests.get(symbol);
   if (existing) return existing;
 
-  const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5y&interval=1wk`;
+  const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5y&interval=1d`;
   const parsePayload = (payload: YahooChartResponse): number[][] => {
     const result = payload.chart?.result?.[0];
     const timestamps = result?.timestamp;
@@ -182,7 +185,7 @@ async function fetchYahooWeekly5y(symbol: string): Promise<number[][]> {
   const pending = (async (): Promise<number[][]> => {
     for (const url of [targetUrl, `${CORS_PROXY}${encodeURIComponent(targetUrl)}`]) {
       try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+        const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
         if (!res.ok) continue;
         const json = (await res.json()) as YahooChartResponse;
         const points = parsePayload(json);
@@ -207,23 +210,24 @@ const STATIC_INTRADAY_MAX_AGE_MS = 45 * 60 * 1000;
 const STATIC_DAILY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 export function useCoinChart(market: HyperliquidMarketConfig, days: number, enabled: boolean) {
-  return useQuery<number[][]>({
+  const snapshotKey = getMarketSnapshotKey(market.coin);
+
+  const baseQuery = useQuery<number[][]>({
     queryKey: ['coin-chart', market.coin, market.dex ?? '', days],
     queryFn: async () => {
-      const snapshotKey = getMarketSnapshotKey(market.coin);
       const snapshot = snapshotKey ? await fetchMarketsSnapshot() : null;
       const staticSeries = snapshotKey ? snapshot?.charts?.[snapshotKey]?.[String(days)] : undefined;
       const maxAge = days >= 180 ? STATIC_DAILY_MAX_AGE_MS : STATIC_INTRADAY_MAX_AGE_MS;
 
-      // Fast path: serve stitched build-time CDN snapshot (gives full 6M/1Y/5Y backfill
-      // even for newer xyz:/para: perps and avoids 20+ Hyperliquid calls per visit).
+      // Fast path: serve stitched build-time CDN snapshot immediately (Option A instant paint
+      // for 5Y weekly preview, plus full 6M/1Y backfill without Hyperliquid fan-out).
       if (staticSeries && staticSeries.length >= 2 && isMarketsSnapshotFresh(snapshot, maxAge)) {
         return staticSeries;
       }
 
-      // Multi-year spans (>1Y): Hyperliquid lacks 5Y history, so prefer Yahoo weekly fallback
+      // Multi-year spans (>1Y): Hyperliquid lacks 5Y history, so fetch full daily 5Y from Yahoo
       if (days > 365 && market.yahooSymbol) {
-        const yahooSeries = await fetchYahooWeekly5y(market.yahooSymbol);
+        const yahooSeries = await fetchYahooDaily5y(market.yahooSymbol);
         if (yahooSeries.length >= 2) {
           return yahooSeries;
         }
@@ -269,6 +273,41 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
     retry: 1,
     refetchOnMount: false,
   });
+
+  // On-demand Option B upgrade: when viewing 5Y, lazily fetch /archive/prices.json once
+  // (shared across all charts) and upgrade the instant weekly preview to full daily granularity.
+  const dailyArchiveQuery = useQuery<number[][] | null>({
+    queryKey: ['coin-chart-daily-archive', snapshotKey ?? market.coin, days],
+    queryFn: async () => {
+      if (!snapshotKey) return null;
+      const archive = await fetchDailyPriceArchive();
+      return sliceArchiveDailySeries(archive, snapshotKey, days);
+    },
+    enabled: enabled && days > 365 && Boolean(snapshotKey),
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 0,
+    refetchOnMount: false,
+  });
+
+  const data = useMemo(() => {
+    const base = baseQuery.data;
+    const daily = days > 365 ? dailyArchiveQuery.data : null;
+    if (daily && daily.length > (base?.length ?? 0)) {
+      const latestBase = base?.[base.length - 1];
+      const latestDaily = daily[daily.length - 1];
+      if (latestBase && latestDaily && latestBase[0] > latestDaily[0]) {
+        return [...daily, latestBase];
+      }
+      return daily;
+    }
+    return base;
+  }, [baseQuery.data, dailyArchiveQuery.data, days]);
+
+  return {
+    ...baseQuery,
+    data,
+  };
 }
 
 export interface PriceChange {
@@ -388,7 +427,7 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig, hasStatic5y:
     // Fetch a small daily slice around 30 days ago (handles weekend gaps) instead of 720 hourly candles.
     fetchHistoricalClose(market, now - (31 * DAY_MS), now - (27 * DAY_MS), '1d'),
     fetchHistoricalClose(market, now - (366 * DAY_MS), now - (360 * DAY_MS), '1d'),
-    !hasStatic5y && market.yahooSymbol ? fetchYahooWeekly5y(market.yahooSymbol) : Promise.resolve([]),
+    !hasStatic5y && market.yahooSymbol ? fetchYahooDaily5y(market.yahooSymbol) : Promise.resolve([]),
   ]);
 
   const [meta, contexts] = metaAndContexts;

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
 import { Bitcoin, TrendingUp, TrendingDown, LineChart, Droplets, Landmark, Gauge, Maximize2 } from 'lucide-react';
@@ -17,7 +17,12 @@ import {
   type CoinStats,
   type HyperliquidMarketConfig,
 } from '@/lib/chartUtils';
-import { fetchMarketsSnapshot, isMarketsSnapshotFresh } from '@/lib/marketsSnapshot';
+import {
+  fetchDailyPriceArchive,
+  fetchMarketsSnapshot,
+  isMarketsSnapshotFresh,
+  sliceArchiveDailySeries,
+} from '@/lib/marketsSnapshot';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { cn } from '@/lib/utils';
 
@@ -393,32 +398,8 @@ function formatTxFee(value: number | null): string {
   return value === null ? '—' : `${value.toFixed(0)} sats`;
 }
 
-function downsampleWeekly(points: [number, number][]): [number, number][] {
-  if (points.length <= 2) return points;
-  const weekMs = 7 * 24 * 60 * 60 * 1000;
-  const keep = new Set<number>([0, points.length - 1]);
-  let minIdx = 0;
-  let maxIdx = 0;
-  for (let i = 1; i < points.length; i++) {
-    if (points[i][1] < points[minIdx][1]) minIdx = i;
-    if (points[i][1] > points[maxIdx][1]) maxIdx = i;
-  }
-  keep.add(minIdx);
-  keep.add(maxIdx);
-  let lastTs = points[0][0];
-  for (let i = 1; i < points.length - 1; i++) {
-    if (points[i][0] - lastTs >= weekMs) {
-      keep.add(i);
-      lastTs = points[i][0];
-    }
-  }
-  return Array.from(keep)
-    .sort((a, b) => a - b)
-    .map((idx) => points[idx]);
-}
-
 function useMempoolHashrate(days: number, enabled: boolean) {
-  return useQuery<number[][]>({
+  const baseQuery = useQuery<number[][]>({
     queryKey: ['mempool-hashrate', days],
     queryFn: async () => {
       const snapshot = await fetchMarketsSnapshot();
@@ -450,7 +431,7 @@ function useMempoolHashrate(days: number, enabled: boolean) {
           return [[tsMs, avgHashrate / 1e18] as [number, number]];
         });
         if (liveSeries.length >= 2) {
-          return days > 365 ? downsampleWeekly(liveSeries) : liveSeries;
+          return liveSeries;
         }
       } catch {
         // Fall through to static snapshot
@@ -465,6 +446,40 @@ function useMempoolHashrate(days: number, enabled: boolean) {
     retry: 1,
     refetchOnMount: false,
   });
+
+  // On-demand Option B upgrade: lazily load /archive/prices.json once on 5Y
+  // to upgrade the instant weekly preview to full daily hashrate granularity.
+  const dailyArchiveQuery = useQuery<number[][] | null>({
+    queryKey: ['mempool-hashrate-daily-archive', days],
+    queryFn: async () => {
+      const archive = await fetchDailyPriceArchive();
+      return sliceArchiveDailySeries(archive, 'HASHRATE', days);
+    },
+    enabled: enabled && days > 365,
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 0,
+    refetchOnMount: false,
+  });
+
+  const data = useMemo(() => {
+    const base = baseQuery.data;
+    const daily = days > 365 ? dailyArchiveQuery.data : null;
+    if (daily && daily.length > (base?.length ?? 0)) {
+      const latestBase = base?.[base.length - 1];
+      const latestDaily = daily[daily.length - 1];
+      if (latestBase && latestDaily && latestBase[0] > latestDaily[0]) {
+        return [...daily, latestBase];
+      }
+      return daily;
+    }
+    return base;
+  }, [baseQuery.data, dailyArchiveQuery.data, days]);
+
+  return {
+    ...baseQuery,
+    data,
+  };
 }
 
 function MempoolHashrateChart({ enabled }: { enabled: boolean }) {
