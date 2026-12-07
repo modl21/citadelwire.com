@@ -92,7 +92,7 @@ export interface HyperliquidMarketConfig {
 
 export type MarketCategory = 'Core' | 'Indices & Rates' | 'Commodities' | 'Equities' | 'Crypto';
 
-export type MarketCatalogKey =
+export type CuratedMarketKey =
   | 'BTC'
   | 'XAUT'
   | 'BRENTOIL'
@@ -110,16 +110,45 @@ export type MarketCatalogKey =
   | 'COPPER'
   | 'NATGAS'
   | 'URANIUM'
+  | 'PLATINUM'
+  | 'PALLADIUM'
+  | 'ALUMINIUM'
   | 'NVDA'
   | 'TSLA'
   | 'AAPL'
   | 'MSFT'
+  | 'GOOGL'
+  | 'AMZN'
+  | 'META'
+  | 'AMD'
+  | 'INTC'
+  | 'MU'
+  | 'ORCL'
   | 'MSTR'
   | 'COIN'
+  | 'HOOD'
   | 'PLTR'
   | 'TSM'
+  | 'CRWV'
+  | 'CRCL'
+  | 'NBIS'
+  | 'ANT'
+  | 'SPCX'
+  | 'SOXL'
+  | 'HYPE'
+  | 'ZEC'
+  | 'XMR'
   | 'ETH'
-  | 'SOL';
+  | 'SOL'
+  | 'XRP'
+  | 'NEAR'
+  | 'DOGE'
+  | 'BNB'
+  | 'AAVE'
+  | 'LTC'
+  | 'BCH';
+
+export type MarketCatalogKey = CuratedMarketKey | `hl:${string}`;
 
 export interface MarketCatalogItem {
   key: MarketCatalogKey;
@@ -144,7 +173,7 @@ export const MARKETS: Record<string, HyperliquidMarketConfig> = {
   US10Y: { coin: 'para:10Y', dex: 'para', yahooSymbol: '^TNX' },
 };
 
-export const MARKET_CATALOG: Record<MarketCatalogKey, MarketCatalogItem> = {
+export const MARKET_CATALOG: Record<CuratedMarketKey, MarketCatalogItem> = {
   // Core 6-market Citadel Wire default desk
   BTC: {
     key: 'BTC',
@@ -332,7 +361,40 @@ export const MARKET_CATALOG: Record<MarketCatalogKey, MarketCatalogItem> = {
     sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:URANIUM',
     market: { coin: 'xyz:URANIUM', dex: 'xyz', yahooSymbol: 'URA' },
   },
-  // Macro Equities
+  PLATINUM: {
+    key: 'PLATINUM',
+    title: 'Platinum',
+    shortLabel: 'Pt',
+    category: 'Commodities',
+    accentColor: '#e2e8f0',
+    activeAccent: 'bg-slate-400/20 text-slate-200',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:PLATINUM',
+    market: { coin: 'xyz:PLATINUM', dex: 'xyz', yahooSymbol: 'PL=F' },
+  },
+  PALLADIUM: {
+    key: 'PALLADIUM',
+    title: 'Palladium',
+    shortLabel: 'Pd',
+    category: 'Commodities',
+    accentColor: '#94a3b8',
+    activeAccent: 'bg-slate-400/20 text-slate-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:PALLADIUM',
+    market: { coin: 'xyz:PALLADIUM', dex: 'xyz', yahooSymbol: 'PA=F' },
+  },
+  ALUMINIUM: {
+    key: 'ALUMINIUM',
+    title: 'Aluminium',
+    shortLabel: 'Al',
+    category: 'Commodities',
+    accentColor: '#cbd5e1',
+    activeAccent: 'bg-slate-400/20 text-slate-200',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:ALUMINIUM',
+    market: { coin: 'xyz:ALUMINIUM', dex: 'xyz', yahooSymbol: 'ALI=F' },
+  },
+  // Macro Equities & Pre-IPO
   NVDA: {
     key: 'NVDA',
     title: 'Nvidia',
@@ -377,6 +439,83 @@ export const MARKET_CATALOG: Record<MarketCatalogKey, MarketCatalogItem> = {
     sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:MSFT',
     market: { coin: 'xyz:MSFT', dex: 'xyz', yahooSymbol: 'MSFT' },
   },
+  GOOGL: {
+    key: 'GOOGL',
+    title: 'Alphabet',
+    shortLabel: 'GOOGL',
+    category: 'Equities',
+    accentColor: '#60a5fa',
+    activeAccent: 'bg-blue-500/20 text-blue-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:GOOGL',
+    market: { coin: 'xyz:GOOGL', dex: 'xyz', yahooSymbol: 'GOOGL' },
+  },
+  AMZN: {
+    key: 'AMZN',
+    title: 'Amazon',
+    shortLabel: 'AMZN',
+    category: 'Equities',
+    accentColor: '#fbbf24',
+    activeAccent: 'bg-amber-500/20 text-amber-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:AMZN',
+    market: { coin: 'xyz:AMZN', dex: 'xyz', yahooSymbol: 'AMZN' },
+  },
+  META: {
+    key: 'META',
+    title: 'Meta',
+    shortLabel: 'META',
+    category: 'Equities',
+    accentColor: '#38bdf8',
+    activeAccent: 'bg-sky-500/20 text-sky-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:META',
+    market: { coin: 'xyz:META', dex: 'xyz', yahooSymbol: 'META' },
+  },
+  AMD: {
+    key: 'AMD',
+    title: 'AMD',
+    shortLabel: 'AMD',
+    category: 'Equities',
+    accentColor: '#f87171',
+    activeAccent: 'bg-red-500/20 text-red-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:AMD',
+    market: { coin: 'xyz:AMD', dex: 'xyz', yahooSymbol: 'AMD' },
+  },
+  INTC: {
+    key: 'INTC',
+    title: 'Intel',
+    shortLabel: 'INTC',
+    category: 'Equities',
+    accentColor: '#60a5fa',
+    activeAccent: 'bg-blue-500/20 text-blue-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:INTC',
+    market: { coin: 'xyz:INTC', dex: 'xyz', yahooSymbol: 'INTC' },
+  },
+  MU: {
+    key: 'MU',
+    title: 'Micron',
+    shortLabel: 'MU',
+    category: 'Equities',
+    accentColor: '#22d3ee',
+    activeAccent: 'bg-cyan-500/20 text-cyan-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:MU',
+    market: { coin: 'xyz:MU', dex: 'xyz', yahooSymbol: 'MU' },
+  },
+  ORCL: {
+    key: 'ORCL',
+    title: 'Oracle',
+    shortLabel: 'ORCL',
+    category: 'Equities',
+    accentColor: '#fb7185',
+    activeAccent: 'bg-rose-500/20 text-rose-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:ORCL',
+    market: { coin: 'xyz:ORCL', dex: 'xyz', yahooSymbol: 'ORCL' },
+  },
   MSTR: {
     key: 'MSTR',
     title: 'Strategy',
@@ -398,6 +537,17 @@ export const MARKET_CATALOG: Record<MarketCatalogKey, MarketCatalogItem> = {
     sourceLabel: 'hyperliquid.xyz',
     sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:COIN',
     market: { coin: 'xyz:COIN', dex: 'xyz', yahooSymbol: 'COIN' },
+  },
+  HOOD: {
+    key: 'HOOD',
+    title: 'Robinhood',
+    shortLabel: 'HOOD',
+    category: 'Equities',
+    accentColor: '#4ade80',
+    activeAccent: 'bg-green-500/20 text-green-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:HOOD',
+    market: { coin: 'xyz:HOOD', dex: 'xyz', yahooSymbol: 'HOOD' },
   },
   PLTR: {
     key: 'PLTR',
@@ -421,19 +571,105 @@ export const MARKET_CATALOG: Record<MarketCatalogKey, MarketCatalogItem> = {
     sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:TSM',
     market: { coin: 'xyz:TSM', dex: 'xyz', yahooSymbol: 'TSM' },
   },
-  // Crypto
-  BTCD: {
-    key: 'BTCD',
-    title: 'BTC Dominance',
-    shortLabel: 'BTC.D',
-    category: 'Crypto',
-    accentColor: '#fbbf24',
+  CRWV: {
+    key: 'CRWV',
+    title: 'CoreWeave',
+    shortLabel: 'CRWV',
+    category: 'Equities',
+    accentColor: '#818cf8',
+    activeAccent: 'bg-indigo-500/20 text-indigo-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:CRWV',
+    market: { coin: 'xyz:CRWV', dex: 'xyz', yahooSymbol: 'CRWV' },
+  },
+  CRCL: {
+    key: 'CRCL',
+    title: 'Circle',
+    shortLabel: 'CRCL',
+    category: 'Equities',
+    accentColor: '#34d399',
+    activeAccent: 'bg-emerald-500/20 text-emerald-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:CRCL',
+    market: { coin: 'xyz:CRCL', dex: 'xyz', yahooSymbol: 'CRCL' },
+  },
+  NBIS: {
+    key: 'NBIS',
+    title: 'Nebius',
+    shortLabel: 'NBIS',
+    category: 'Equities',
+    accentColor: '#c084fc',
+    activeAccent: 'bg-purple-500/20 text-purple-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:NBIS',
+    market: { coin: 'xyz:NBIS', dex: 'xyz', yahooSymbol: 'NBIS' },
+  },
+  ANT: {
+    key: 'ANT',
+    title: 'Anthropic',
+    shortLabel: 'ANT',
+    category: 'Equities',
+    accentColor: '#f59e0b',
     activeAccent: 'bg-amber-500/20 text-amber-300',
     sourceLabel: 'hyperliquid.xyz',
-    sourceUrl: 'https://app.hyperliquid.xyz/trade/para:BTCD',
-    unitLabel: 'Dom',
-    isYield: true,
-    market: { coin: 'para:BTCD', dex: 'para' },
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:ANT',
+    market: { coin: 'xyz:ANT', dex: 'xyz' },
+  },
+  SPCX: {
+    key: 'SPCX',
+    title: 'SpaceX',
+    shortLabel: 'SPCX',
+    category: 'Equities',
+    accentColor: '#e2e8f0',
+    activeAccent: 'bg-slate-400/20 text-slate-200',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:SPCX',
+    market: { coin: 'xyz:SPCX', dex: 'xyz' },
+  },
+  SOXL: {
+    key: 'SOXL',
+    title: 'Semis 3× (SOXL)',
+    shortLabel: 'SOXL',
+    category: 'Equities',
+    accentColor: '#22d3ee',
+    activeAccent: 'bg-cyan-500/20 text-cyan-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/xyz:SOXL',
+    market: { coin: 'xyz:SOXL', dex: 'xyz', yahooSymbol: 'SOXL' },
+  },
+  // Crypto
+  HYPE: {
+    key: 'HYPE',
+    title: 'Hyperliquid',
+    shortLabel: 'HYPE',
+    category: 'Crypto',
+    accentColor: '#34d399',
+    activeAccent: 'bg-emerald-500/20 text-emerald-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/HYPE',
+    market: { coin: 'HYPE', yahooSymbol: 'HYPE32196-USD' },
+  },
+  ZEC: {
+    key: 'ZEC',
+    title: 'Zcash',
+    shortLabel: 'ZEC',
+    category: 'Crypto',
+    accentColor: '#facc15',
+    activeAccent: 'bg-yellow-500/20 text-yellow-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/ZEC',
+    market: { coin: 'ZEC', yahooSymbol: 'ZEC-USD' },
+  },
+  XMR: {
+    key: 'XMR',
+    title: 'Monero',
+    shortLabel: 'XMR',
+    category: 'Crypto',
+    accentColor: '#f97316',
+    activeAccent: 'bg-orange-500/20 text-orange-400',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/XMR',
+    market: { coin: 'XMR', yahooSymbol: 'XMR-USD' },
   },
   ETH: {
     key: 'ETH',
@@ -457,9 +693,199 @@ export const MARKET_CATALOG: Record<MarketCatalogKey, MarketCatalogItem> = {
     sourceUrl: 'https://app.hyperliquid.xyz/trade/SOL',
     market: { coin: 'SOL', yahooSymbol: 'SOL-USD' },
   },
+  XRP: {
+    key: 'XRP',
+    title: 'XRP',
+    shortLabel: 'XRP',
+    category: 'Crypto',
+    accentColor: '#38bdf8',
+    activeAccent: 'bg-sky-500/20 text-sky-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/XRP',
+    market: { coin: 'XRP', yahooSymbol: 'XRP-USD' },
+  },
+  NEAR: {
+    key: 'NEAR',
+    title: 'NEAR',
+    shortLabel: 'NEAR',
+    category: 'Crypto',
+    accentColor: '#2dd4bf',
+    activeAccent: 'bg-teal-500/20 text-teal-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/NEAR',
+    market: { coin: 'NEAR', yahooSymbol: 'NEAR-USD' },
+  },
+  DOGE: {
+    key: 'DOGE',
+    title: 'Dogecoin',
+    shortLabel: 'DOGE',
+    category: 'Crypto',
+    accentColor: '#fbbf24',
+    activeAccent: 'bg-amber-500/20 text-amber-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/DOGE',
+    market: { coin: 'DOGE', yahooSymbol: 'DOGE-USD' },
+  },
+  BNB: {
+    key: 'BNB',
+    title: 'BNB',
+    shortLabel: 'BNB',
+    category: 'Crypto',
+    accentColor: '#eab308',
+    activeAccent: 'bg-yellow-500/20 text-yellow-400',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/BNB',
+    market: { coin: 'BNB', yahooSymbol: 'BNB-USD' },
+  },
+  AAVE: {
+    key: 'AAVE',
+    title: 'Aave',
+    shortLabel: 'AAVE',
+    category: 'Crypto',
+    accentColor: '#a78bfa',
+    activeAccent: 'bg-violet-500/20 text-violet-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/AAVE',
+    market: { coin: 'AAVE', yahooSymbol: 'AAVE-USD' },
+  },
+  LTC: {
+    key: 'LTC',
+    title: 'Litecoin',
+    shortLabel: 'LTC',
+    category: 'Crypto',
+    accentColor: '#94a3b8',
+    activeAccent: 'bg-slate-400/20 text-slate-200',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/LTC',
+    market: { coin: 'LTC', yahooSymbol: 'LTC-USD' },
+  },
+  BCH: {
+    key: 'BCH',
+    title: 'Bitcoin Cash',
+    shortLabel: 'BCH',
+    category: 'Crypto',
+    accentColor: '#4ade80',
+    activeAccent: 'bg-green-500/20 text-green-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/BCH',
+    market: { coin: 'BCH', yahooSymbol: 'BCH-USD' },
+  },
+  BTCD: {
+    key: 'BTCD',
+    title: 'BTC Dominance',
+    shortLabel: 'BTC.D',
+    category: 'Crypto',
+    accentColor: '#fbbf24',
+    activeAccent: 'bg-amber-500/20 text-amber-300',
+    sourceLabel: 'hyperliquid.xyz',
+    sourceUrl: 'https://app.hyperliquid.xyz/trade/para:BTCD',
+    unitLabel: 'Dom',
+    isYield: true,
+    market: { coin: 'para:BTCD', dex: 'para' },
+  },
 };
 
 export const MARKET_CATALOG_LIST: MarketCatalogItem[] = Object.values(MARKET_CATALOG);
+
+const CURATED_COINS_SET = new Set(
+  MARKET_CATALOG_LIST.map((item) => item.market?.coin).filter((c): c is string => Boolean(c)),
+);
+
+/** Resolve any curated key OR dynamic `hl:<coin>` Hyperliquid market key. */
+export function resolveMarketCatalogItem(key: MarketCatalogKey): MarketCatalogItem | null {
+  if (key in MARKET_CATALOG) {
+    return MARKET_CATALOG[key as CuratedMarketKey];
+  }
+  if (key.startsWith('hl:')) {
+    const coin = key.slice(3).trim();
+    if (!coin) return null;
+    const colonIdx = coin.indexOf(':');
+    const dex = colonIdx > 0 ? coin.slice(0, colonIdx) : undefined;
+    const symbol = colonIdx > 0 ? coin.slice(colonIdx + 1) : coin;
+    return {
+      key: `hl:${coin}`,
+      title: symbol,
+      shortLabel: symbol,
+      category: dex === 'xyz' || dex === 'para' ? 'Equities' : 'Crypto',
+      accentColor: '#38bdf8',
+      activeAccent: 'bg-sky-500/20 text-sky-400',
+      sourceLabel: 'hyperliquid.xyz',
+      sourceUrl: `https://app.hyperliquid.xyz/trade/${coin}`,
+      market: { coin, ...(dex ? { dex } : {}) },
+    };
+  }
+  return null;
+}
+
+export interface LiveHyperliquidMarket {
+  key: MarketCatalogKey;
+  coin: string;
+  symbol: string;
+  dex?: string;
+  markPx: number | null;
+  volume24h: number;
+}
+
+/**
+ * Fetch all live Hyperliquid perp markets across main, xyz, and para DEXes sorted by 24h volume
+ * (excluding already-curated symbols so curated markets appear with rich metadata and all other
+ * ~200+ Hyperliquid markets are searchable on demand).
+ */
+export function useAllHyperliquidMarkets(enabled: boolean) {
+  return useQuery<LiveHyperliquidMarket[]>({
+    queryKey: ['hyperliquid-all-markets'],
+    enabled,
+    queryFn: async () => {
+      const [mainRes, xyzRes, paraRes] = await Promise.all([
+        postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({ type: 'metaAndAssetCtxs' }, 7000).catch(() => null),
+        postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({ type: 'metaAndAssetCtxs', dex: 'xyz' }, 7000).catch(() => null),
+        postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({ type: 'metaAndAssetCtxs', dex: 'para' }, 7000).catch(() => null),
+      ]);
+
+      const sources: Array<{ dex?: string; data: HyperliquidMetaAndAssetCtxs | null }> = [
+        { data: mainRes },
+        { dex: 'xyz', data: xyzRes },
+        { dex: 'para', data: paraRes },
+      ];
+
+      const seen = new Set<string>();
+      const out: LiveHyperliquidMarket[] = [];
+
+      for (const { dex, data } of sources) {
+        if (!Array.isArray(data) || !Array.isArray(data[0]?.universe) || !Array.isArray(data[1])) continue;
+        const [meta, contexts] = data;
+        for (let i = 0; i < meta.universe.length; i++) {
+          const item = meta.universe[i];
+          const coin = item?.name;
+          if (!coin || seen.has(coin) || CURATED_COINS_SET.has(coin)) continue;
+          seen.add(coin);
+
+          const ctx = contexts[i];
+          const markPx = parseNumber(ctx?.midPx) ?? parseNumber(ctx?.markPx) ?? parseNumber(ctx?.oraclePx);
+          const volume24h = parseNumber(ctx?.dayNtlVlm) ?? 0;
+          if (markPx === null || markPx <= 0) continue;
+
+          const colonIdx = coin.indexOf(':');
+          const symbol = colonIdx > 0 ? coin.slice(colonIdx + 1) : coin;
+          out.push({
+            key: `hl:${coin}`,
+            coin,
+            symbol,
+            dex,
+            markPx,
+            volume24h,
+          });
+        }
+      }
+
+      return out.sort((a, b) => b.volume24h - a.volume24h);
+    },
+    staleTime: 10 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    retry: 1,
+    refetchOnMount: false,
+  });
+}
 
 export type ChartSlotId = 'left0' | 'left1' | 'left2' | 'right0' | 'right1' | 'right2';
 export type ChartSlotsConfig = Record<ChartSlotId, MarketCatalogKey>;
@@ -485,7 +911,7 @@ function readStoredSlots(): ChartSlotsConfig {
     const next: ChartSlotsConfig = { ...DEFAULT_CHART_SLOTS };
     for (const slotId of Object.keys(DEFAULT_CHART_SLOTS) as ChartSlotId[]) {
       const candidate = parsed?.[slotId];
-      if (candidate && candidate in MARKET_CATALOG) {
+      if (candidate && resolveMarketCatalogItem(candidate as MarketCatalogKey)) {
         next[slotId] = candidate as MarketCatalogKey;
       }
     }

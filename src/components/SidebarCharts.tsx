@@ -24,6 +24,8 @@ import {
   DEFAULT_CHART_SLOTS,
   MARKET_CATALOG,
   MARKET_CATALOG_LIST,
+  resolveMarketCatalogItem,
+  useAllHyperliquidMarkets,
   useChartSlots,
   useCoinChart,
   useCoinStats,
@@ -142,6 +144,7 @@ function SwapMarketDialog({
 }) {
   const [query, setQuery] = useState('');
   const open = slotId !== null;
+  const { data: liveHyperliquidMarkets, isLoading: isLoadingLiveMarkets } = useAllHyperliquidMarkets(open);
 
   useEffect(() => {
     if (!open) setQuery('');
@@ -160,7 +163,20 @@ function SwapMarketDialog({
     );
   }, [normalized]);
 
+  const matchedLiveMarkets = useMemo(() => {
+    const all = liveHyperliquidMarkets ?? [];
+    if (!normalized) return all.slice(0, 12);
+    return all
+      .filter(
+        (m) =>
+          m.symbol.toLowerCase().includes(normalized) ||
+          m.coin.toLowerCase().includes(normalized),
+      )
+      .slice(0, 30);
+  }, [liveHyperliquidMarkets, normalized]);
+
   const defaultForSlot = slotId ? DEFAULT_CHART_SLOTS[slotId] : 'BTC';
+  const defaultItem = resolveMarketCatalogItem(defaultForSlot) ?? MARKET_CATALOG.BTC;
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -186,7 +202,7 @@ function SwapMarketDialog({
             )}
           </div>
           <DialogDescription className="text-[11px] text-muted-foreground/70">
-            Sub in any live Hyperliquid market (default: {MARKET_CATALOG[defaultForSlot].title}). Saved locally.
+            Sub in any live Hyperliquid market (default: {defaultItem.title}). Saved locally.
           </DialogDescription>
 
           <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-border/50 bg-muted/25 px-2.5 py-1.5">
@@ -195,7 +211,7 @@ function SwapMarketDialog({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter markets (NVDA, Silver, Nasdaq, 2Y, ETH…)"
+              placeholder="Search any Hyperliquid market (XMR, ZEC, HYPE, NVDA, SUI…)"
               className="w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/45"
             />
           </div>
@@ -248,9 +264,66 @@ function SwapMarketDialog({
               </div>
             );
           })}
-          {filtered.length === 0 && (
+
+          {/* Live All Hyperliquid Markets fallback (200+ perps sorted by 24h volume) */}
+          {(matchedLiveMarkets.length > 0 || isLoadingLiveMarkets) && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-widest text-muted-foreground/50">
+                <span>
+                  {normalized ? 'More Hyperliquid Markets' : 'More Top Hyperliquid Markets'}
+                </span>
+                {liveHyperliquidMarkets && (
+                  <span className="font-mono text-[9px] text-muted-foreground/40">
+                    {liveHyperliquidMarkets.length} live
+                  </span>
+                )}
+              </div>
+              {isLoadingLiveMarkets && matchedLiveMarkets.length === 0 ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} className="h-11 w-full rounded-xl" />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {matchedLiveMarkets.map((m) => {
+                    const isSelected = m.key === currentKey;
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => {
+                          if (slotId) onSelect(slotId, m.key);
+                          onClose();
+                        }}
+                        className={cn(
+                          'flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors touch-manipulation',
+                          isSelected
+                            ? 'border-amber-500/50 bg-amber-500/10'
+                            : 'border-border/40 bg-muted/15 hover:border-border hover:bg-muted/40',
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-foreground truncate leading-tight">
+                            {m.symbol}
+                          </div>
+                          <div className="text-[9.5px] font-medium text-muted-foreground/60 tabular-nums leading-tight truncate">
+                            {m.dex ? `${m.dex}:` : ''}
+                            {m.volume24h > 0 ? `Vol ${formatCompactUsd(m.volume24h)}` : 'Hyperliquid'}
+                          </div>
+                        </div>
+                        {isSelected && <Check className="h-3.5 w-3.5 text-amber-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {filtered.length === 0 && matchedLiveMarkets.length === 0 && !isLoadingLiveMarkets && (
             <p className="py-6 text-center text-xs text-muted-foreground/60">
-              No matching markets found.
+              No matching Hyperliquid markets found.
             </p>
           )}
         </div>
@@ -783,7 +856,10 @@ function SidebarSlot({
   onExpand: (key: ActiveChartKey) => void;
   onSwap: (slotId: ChartSlotId) => void;
 }) {
-  const item = MARKET_CATALOG[marketKey] ?? MARKET_CATALOG[DEFAULT_CHART_SLOTS[slotId]];
+  const item =
+    resolveMarketCatalogItem(marketKey) ??
+    resolveMarketCatalogItem(DEFAULT_CHART_SLOTS[slotId]) ??
+    MARKET_CATALOG.BTC;
   if (item.isHashrate) {
     return (
       <MempoolHashrateCard

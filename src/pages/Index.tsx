@@ -1470,6 +1470,7 @@ const Index = () => {
         commands={terminalCommands}
         archiveIndex={archiveSearchIndex}
         onWarmArchive={warmArchiveSearchIndex}
+        onOpenMarket={(key) => setCommandChartKey(key)}
         onApplyFeedSearch={(q) => setSearchQuery(q)}
         onOpenArchiveWire={(slug) => navigate(`/posts/${slug}`)}
         indexedCountLabel={indexedCountLabel}

@@ -18,7 +18,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import {
   CHART_SPANS,
   MARKET_CATALOG_LIST,
-  type MarketCatalogKey,
+  useAllHyperliquidMarkets,
+  type CuratedMarketKey,
 } from '@/lib/chartUtils';
 import type { ActiveChartKey } from '@/components/MarketChartModal';
 import type { PostType } from '@/hooks/useCitadelFeed';
@@ -56,7 +57,7 @@ export interface TerminalCommandHandlers {
   isLightMode: boolean;
 }
 
-const MARKET_EXTRA_ALIASES: Partial<Record<MarketCatalogKey, string[]>> = {
+const MARKET_EXTRA_ALIASES: Partial<Record<CuratedMarketKey, string[]>> = {
   BTC: ['bitcoin', 'xbt'],
   XAUT: ['gold', 'xau', 'bullion', 'au'],
   BRENTOIL: ['oil', 'brent', 'crude'],
@@ -70,19 +71,46 @@ const MARKET_EXTRA_ALIASES: Partial<Record<MarketCatalogKey, string[]>> = {
   COPPER: ['copper', 'cu'],
   NATGAS: ['natgas', 'gas', 'ng'],
   URANIUM: ['uranium', 'ura'],
+  PLATINUM: ['platinum', 'pt', 'xpt'],
+  PALLADIUM: ['palladium', 'pd', 'xpd'],
+  ALUMINIUM: ['aluminium', 'aluminum', 'al'],
   NVDA: ['nvidia', 'nvda'],
   TSLA: ['tesla', 'tsla'],
   AAPL: ['apple', 'aapl'],
   MSFT: ['microsoft', 'msft'],
+  GOOGL: ['google', 'alphabet', 'googl', 'goog'],
+  AMZN: ['amazon', 'amzn'],
+  META: ['meta', 'facebook'],
+  AMD: ['amd'],
+  INTC: ['intel', 'intc'],
+  MU: ['micron', 'mu'],
+  ORCL: ['oracle', 'orcl'],
   MSTR: ['strategy', 'microstrategy', 'mstr'],
   COIN: ['coinbase', 'coin'],
+  HOOD: ['robinhood', 'hood'],
   PLTR: ['palantir', 'pltr'],
   TSM: ['tsmc', 'tsm'],
+  CRWV: ['coreweave', 'crwv'],
+  CRCL: ['circle', 'crcl'],
+  NBIS: ['nebius', 'nbis'],
+  ANT: ['anthropic', 'ant', 'claude'],
+  SPCX: ['spacex', 'spcx'],
+  SOXL: ['soxl', 'semis'],
   EUR: ['eur', 'euro', 'eurusd'],
   JPY: ['jpy', 'yen', 'usdjpy'],
+  HYPE: ['hype', 'hyperliquid'],
+  ZEC: ['zec', 'zcash'],
+  XMR: ['xmr', 'monero'],
   BTCD: ['btcd', 'btc.d', 'dominance'],
   ETH: ['eth', 'ethereum'],
   SOL: ['sol', 'solana'],
+  XRP: ['xrp', 'ripple'],
+  NEAR: ['near'],
+  DOGE: ['doge', 'dogecoin'],
+  BNB: ['bnb'],
+  AAVE: ['aave'],
+  LTC: ['ltc', 'litecoin'],
+  BCH: ['bch', 'bitcoin cash'],
 };
 
 const WIRE_FILTER_COMMANDS: Array<{
@@ -107,7 +135,7 @@ export function buildTerminalCommands(handlers: TerminalCommandHandlers): Termin
   for (const item of MARKET_CATALOG_LIST) {
     if (item.isHashrate || !item.market) continue;
     const key = item.key as ActiveChartKey;
-    const extras = MARKET_EXTRA_ALIASES[item.key] ?? [];
+    const extras = MARKET_EXTRA_ALIASES[item.key as CuratedMarketKey] ?? [];
     items.push({
       id: `market:${key}`,
       kind: 'market',
@@ -250,6 +278,7 @@ interface TerminalCommandBarProps {
   commands: TerminalCommandItem[];
   archiveIndex: ArchiveSearchEntry[] | null;
   onWarmArchive: () => void;
+  onOpenMarket: (key: ActiveChartKey) => void;
   onApplyFeedSearch: (query: string) => void;
   onOpenArchiveWire: (slug: string) => void;
   indexedCountLabel: string;
@@ -261,6 +290,7 @@ export function TerminalCommandBar({
   commands,
   archiveIndex,
   onWarmArchive,
+  onOpenMarket,
   onApplyFeedSearch,
   onOpenArchiveWire,
   indexedCountLabel,
@@ -268,6 +298,7 @@ export function TerminalCommandBar({
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { data: liveHyperliquidMarkets } = useAllHyperliquidMarkets(open);
 
   useEffect(() => {
     if (open) {
@@ -290,20 +321,41 @@ export function TerminalCommandBar({
         'market:SP500',
         'market:BRENTOIL',
         'market:US10Y',
+        'market:XMR',
+        'market:ZEC',
+        'market:HYPE',
         'market:NVDA',
         'span:5Y',
-        'span:1Y',
         'view:tape',
         'filter:editor-wire',
-        'view:saved',
-        'view:theme',
       ];
       return defaultIds
         .map((id) => list.find((item) => item.id === id))
         .filter((item): item is TerminalCommandItem => Boolean(item));
     }
-    return list.slice(0, 8);
-  }, [commands, trimmed]);
+
+    const base = list.slice(0, 8);
+    if (trimmed.length >= 2 && liveHyperliquidMarkets && liveHyperliquidMarkets.length > 0) {
+      const q = trimmed.toLowerCase();
+      const extraMarkets: TerminalCommandItem[] = liveHyperliquidMarkets
+        .filter((m) => m.symbol.toLowerCase().includes(q) || m.coin.toLowerCase().includes(q))
+        .slice(0, 4)
+        .map((m) => ({
+          id: `live-market:${m.key}`,
+          kind: 'market' as const,
+          label: `Open ${m.symbol} chart`,
+          sublabel: `${m.coin} · Hyperliquid live`,
+          badge: m.symbol,
+          accentColor: '#38bdf8',
+          keywords: [m.symbol.toLowerCase(), m.coin.toLowerCase()],
+          exactAliases: [m.symbol.toLowerCase()],
+          run: () => onOpenMarket(m.key as ActiveChartKey),
+        }));
+      return [...base, ...extraMarkets].slice(0, 10);
+    }
+
+    return base;
+  }, [commands, trimmed, liveHyperliquidMarkets, onOpenMarket]);
 
   const matchedWires = useMemo(() => {
     if (trimmed.length < 2 || !archiveIndex) return [];

@@ -12,6 +12,7 @@ import {
   CHART_SPANS,
   MARKETS,
   MARKET_CATALOG,
+  resolveMarketCatalogItem,
   formatPricePrecise,
   formatYield,
   formatYieldChange,
@@ -108,7 +109,7 @@ export const MARKET_MODAL_CONFIGS: Record<string, MarketModalMeta> = {
 function getMarketModalMeta(key: ActiveChartKey): MarketModalMeta {
   const builtin = MARKET_MODAL_CONFIGS[key];
   if (builtin) return builtin;
-  const catalog = MARKET_CATALOG[key];
+  const catalog = resolveMarketCatalogItem(key) ?? MARKET_CATALOG.BTC;
   return {
     key,
     shortLabel: catalog.shortLabel,
