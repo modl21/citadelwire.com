@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Bitcoin, Droplets, ExternalLink, Landmark, Layers, TrendingDown, TrendingUp } from 'lucide-react';
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -354,7 +354,64 @@ const ModalStatsStrip = memo(function ModalStatsStrip({
   );
 });
 
-const SHORT_VIEWPORT_QUERY = '(max-height: 520px)';
+const SHORT_VIEWPORT_QUERY = '(max-height: 560px)';
+
+/**
+ * Touch-first button for modal controls on iOS Mobile Safari:
+ * fires immediately on touchend (when finger moved <= 18px) and suppresses Safari's
+ * flaky synthetic click / hover-before-click heuristic inside fixed scrollable modals,
+ * while preserving normal mouse & keyboard click behavior on desktop.
+ */
+function ModalTapButton({
+  onActivate,
+  disabled,
+  className,
+  children,
+  ...rest
+}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
+  onActivate: () => void;
+}) {
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTouchActivatedRef = useRef(0);
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onTouchStart={(event) => {
+        if (disabled || event.touches.length !== 1) return;
+        event.stopPropagation();
+        const t = event.touches[0];
+        touchStartRef.current = { x: t.clientX, y: t.clientY };
+      }}
+      onTouchCancel={() => {
+        touchStartRef.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        if (disabled || !start || event.changedTouches.length === 0) return;
+        const t = event.changedTouches[0];
+        const dist = Math.hypot(t.clientX - start.x, t.clientY - start.y);
+        if (dist <= 18) {
+          event.preventDefault();
+          event.stopPropagation();
+          lastTouchActivatedRef.current = Date.now();
+          onActivate();
+        }
+      }}
+      onClick={() => {
+        if (disabled) return;
+        if (Date.now() - lastTouchActivatedRef.current < 450) return;
+        onActivate();
+      }}
+      className={cn('touch-manipulation select-none', className)}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
 
 interface MarketChartModalProps {
   activeKey: ActiveChartKey | null;
@@ -552,10 +609,9 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               ? isComparable && compareKeys.includes(key as CompareAssetKey)
               : key === config.key;
             return (
-              <button
+              <ModalTapButton
                 key={key}
-                type="button"
-                onClick={() => {
+                onActivate={() => {
                   if (compareMode) {
                     if (isComparable) {
                       toggleCompareAsset(key as CompareAssetKey);
@@ -568,10 +624,10 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   }
                 }}
                 className={cn(
-                  'shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 min-h-[28px] text-[11px] font-bold tracking-wide transition-colors touch-manipulation select-none',
+                  'shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 min-h-[30px] text-[11px] font-bold tracking-wide transition-colors',
                   isSelected
                     ? item.activeAccent
-                    : 'text-muted-foreground/55 hover:bg-muted/50 hover:text-foreground',
+                    : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/50 [@media(hover:hover)]:hover:text-foreground',
                 )}
               >
                 {compareMode && isComparable && (
@@ -584,26 +640,25 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   />
                 )}
                 <span>{item.shortLabel}</span>
-              </button>
+              </ModalTapButton>
             );
           })}
 
           <div className="w-px h-4 bg-border/50 mx-0.5 shrink-0" />
 
-          <button
-            type="button"
+          <ModalTapButton
             aria-pressed={compareMode}
-            onClick={() => setCompareMode((prev) => !prev)}
+            onActivate={() => setCompareMode((prev) => !prev)}
             className={cn(
-              'shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 min-h-[28px] text-[10.5px] font-bold tracking-wide transition-colors touch-manipulation select-none',
+              'shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 min-h-[30px] text-[10.5px] font-bold tracking-wide transition-colors',
               compareMode
                 ? 'border-emerald-500/45 bg-emerald-500/20 text-emerald-300'
-                : 'border-border/50 bg-background/50 text-muted-foreground/70 hover:text-foreground hover:bg-muted/40',
+                : 'border-border/50 bg-background/50 text-muted-foreground/70 active:bg-muted/60 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:bg-muted/40',
             )}
           >
             <Layers className="h-3 w-3 shrink-0" />
             <span>Compare</span>
-          </button>
+          </ModalTapButton>
         </div>
 
         {/* Asset Header + Denomination Toggle + Live Scrub Readout + Span Selector */}
@@ -630,27 +685,23 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   <div
                     role="tablist"
                     aria-label="Chart timeframe"
-                    onPointerDown={(e) => {
-                      if (e.pointerType === 'touch') e.stopPropagation();
-                    }}
                     className="flex items-center gap-1 shrink-0"
                   >
                     {CHART_SPANS.map((s, i) => (
-                      <button
+                      <ModalTapButton
                         key={s.label}
-                        type="button"
                         role="tab"
                         aria-selected={i === safeSpanIdx}
-                        onClick={() => setStoredSpanIdx(i)}
+                        onActivate={() => setStoredSpanIdx(i)}
                         className={cn(
-                          'rounded-md px-2 py-1 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                          'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
                           i === safeSpanIdx
                             ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                            : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
                         )}
                       >
                         {s.label}
-                      </button>
+                      </ModalTapButton>
                     ))}
                   </div>
                 )}
@@ -694,27 +745,23 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                 <div
                   role="tablist"
                   aria-label="Chart timeframe"
-                  onPointerDown={(e) => {
-                    if (e.pointerType === 'touch') e.stopPropagation();
-                  }}
                   className="pt-1 flex items-center gap-1"
                 >
                   {CHART_SPANS.map((s, i) => (
-                    <button
+                    <ModalTapButton
                       key={s.label}
-                      type="button"
                       role="tab"
                       aria-selected={i === safeSpanIdx}
-                      onClick={() => setStoredSpanIdx(i)}
+                      onActivate={() => setStoredSpanIdx(i)}
                       className={cn(
-                        'rounded-md px-2.5 py-1.5 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                        'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
                         i === safeSpanIdx
                           ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                          : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
                       )}
                     >
                       {s.label}
-                    </button>
+                    </ModalTapButton>
                   ))}
                 </div>
               )}
@@ -751,14 +798,13 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                           const selected = effectiveUnit === unit;
                           const label = unit === 'AU' ? 'Au' : unit;
                           return (
-                            <button
+                            <ModalTapButton
                               key={unit}
-                              type="button"
                               disabled={disabled}
                               aria-pressed={selected}
-                              onClick={() => setDenomination(unit)}
+                              onActivate={() => setDenomination(unit)}
                               className={cn(
-                                'rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors touch-manipulation select-none',
+                                'rounded-md px-2 py-1 min-h-[26px] text-[10px] font-bold transition-colors',
                                 disabled
                                   ? 'text-muted-foreground/25 cursor-not-allowed'
                                   : selected
@@ -767,11 +813,11 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                                       : unit === 'AU'
                                         ? 'bg-yellow-500/25 text-yellow-400'
                                         : 'bg-foreground/15 text-foreground'
-                                    : 'text-muted-foreground/60 hover:text-foreground',
+                                    : 'text-muted-foreground/60 active:bg-muted/60 [@media(hover:hover)]:hover:text-foreground',
                               )}
                             >
                               {label}
-                            </button>
+                            </ModalTapButton>
                           );
                         })}
                       </div>
@@ -825,27 +871,23 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                   <div
                     role="tablist"
                     aria-label="Chart timeframe"
-                    onPointerDown={(e) => {
-                      if (e.pointerType === 'touch') e.stopPropagation();
-                    }}
                     className="flex items-center gap-1 shrink-0"
                   >
                     {CHART_SPANS.map((s, i) => (
-                      <button
+                      <ModalTapButton
                         key={s.label}
-                        type="button"
                         role="tab"
                         aria-selected={i === safeSpanIdx}
-                        onClick={() => setStoredSpanIdx(i)}
+                        onActivate={() => setStoredSpanIdx(i)}
                         className={cn(
-                          'rounded-md px-2.5 py-1.5 min-h-[32px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                          'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
                           i === safeSpanIdx
                             ? config.activeAccent
-                            : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                            : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
                         )}
                       >
                         {s.label}
-                      </button>
+                      </ModalTapButton>
                     ))}
                   </div>
                 )}
@@ -856,27 +898,23 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                 <div
                   role="tablist"
                   aria-label="Chart timeframe"
-                  onPointerDown={(e) => {
-                    if (e.pointerType === 'touch') e.stopPropagation();
-                  }}
                   className="mt-2.5 flex items-center gap-1"
                 >
                   {CHART_SPANS.map((s, i) => (
-                    <button
+                    <ModalTapButton
                       key={s.label}
-                      type="button"
                       role="tab"
                       aria-selected={i === safeSpanIdx}
-                      onClick={() => setStoredSpanIdx(i)}
+                      onActivate={() => setStoredSpanIdx(i)}
                       className={cn(
-                        'rounded-md px-2.5 py-1.5 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                        'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
                         i === safeSpanIdx
                           ? config.activeAccent
-                          : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                          : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
                       )}
                     >
                       {s.label}
-                    </button>
+                    </ModalTapButton>
                   ))}
                 </div>
               )}

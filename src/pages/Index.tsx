@@ -723,7 +723,7 @@ const Index = () => {
     return idx > 0 ? idx : -1;
   }, [previousVisitNewestTs, renderedEntries, savedOnly, normalizedSearchQuery]);
 
-  // Keyboard shortcuts: '⌘K'/'Ctrl+K' opens Bloomberg Command Bar, '/' focuses search, 'j'/'k' step through wires, 'Enter' opens focused wire, 'Escape' clears
+  // Keyboard shortcuts: '⌘K'/'Ctrl+K' opens Command Bar, '/' focuses search, 'j'/'k' step through wires, 'Enter' opens focused wire, 'Escape' clears
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -1109,7 +1109,7 @@ const Index = () => {
                         type="button"
                         onClick={() => setCommandBarOpen(true)}
                         aria-label="Open command bar (⌘K)"
-                        title="Open Bloomberg Command Bar (⌘K / Ctrl+K)"
+                        title="Open Command Bar (⌘K / Ctrl+K)"
                         className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 px-2 py-1 font-mono text-[10px] font-bold leading-none text-muted-foreground hover:border-amber-400/50 hover:text-foreground transition-colors"
                       >
                         <Terminal className="h-2.5 w-2.5 text-amber-400/80" />
@@ -1162,7 +1162,7 @@ const Index = () => {
                     </div>
                   </div>
 
-                  {/* Inline Bloomberg command chips when search text matches a command */}
+                  {/* Inline command chips when search text matches a command */}
                   {inlineCommands.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {inlineCommands.map((cmd, idx) => (
@@ -1442,7 +1442,7 @@ const Index = () => {
       {/* Floating mini podcast player when an episode is playing */}
       <StickyAudioBar />
 
-      {/* ⌘K Bloomberg Command Bar & Command-triggered Chart Modal */}
+      {/* ⌘K Command Bar & Command-triggered Chart Modal */}
       <TerminalCommandBar
         open={commandBarOpen}
         onOpenChange={setCommandBarOpen}

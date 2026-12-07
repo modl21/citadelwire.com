@@ -28,7 +28,7 @@ interface PostCardProps {
   onToggleSaved?: (eventId: string) => void;
   /** Whether this card is currently focused via j/k keyboard navigation. */
   isSelected?: boolean;
-  /** Display density: full editorial cards or compact Bloomberg-style headline tape. */
+  /** Display density: full editorial cards or compact headline-only tape. */
   density?: FeedDensity;
 }
 
@@ -287,7 +287,7 @@ export const PostCard = memo(function PostCard({
           </div>
         </div>
 
-        {/* Collapsed: Bloomberg TOP-style dense headline stack */}
+        {/* Collapsed: dense headline-only tape stack */}
         {!tapeExpanded ? (
           <ul className="space-y-1">
             {tapeHeadlines.map((headline, idx) => (

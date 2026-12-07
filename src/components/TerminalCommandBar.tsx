@@ -141,7 +141,7 @@ export function buildTerminalCommands(handlers: TerminalCommandHandlers): Termin
     id: 'view:tape',
     kind: 'view',
     label: handlers.currentDensity === 'tape' ? 'Switch to Full Editorial Cards' : 'Switch to Terminal Tape (Headlines)',
-    sublabel: handlers.currentDensity === 'tape' ? 'Show full bulleted wire cards' : 'Compact Bloomberg TOP-style headline tape',
+    sublabel: handlers.currentDensity === 'tape' ? 'Show full bulleted wire cards' : 'Compact headline-only news tape',
     badge: handlers.currentDensity === 'tape' ? 'FULL' : 'TAPE',
     keywords: ['tape', 'terminal', 'compact', 'headlines', 'density', 'full', 'cards'],
     exactAliases: ['tape', 'terminal', 'compact', 'full', 'cards'],
@@ -529,7 +529,7 @@ export function TerminalCommandBar({
           )}
         </div>
 
-        {/* Quiet Bloomberg Footer Legend */}
+        {/* Quiet Keyboard Footer Legend */}
         <div className="flex items-center justify-between border-t border-border/40 bg-muted/15 px-4 py-2 text-[10px] text-muted-foreground/55">
           <span>↑↓ navigate · ↵ run · esc close</span>
           <span className="font-mono text-[9.5px]">⌘K / Ctrl+K</span>
