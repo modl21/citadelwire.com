@@ -1053,8 +1053,8 @@ const Index = () => {
 
               return (
                 <div className="px-4 sm:px-6 py-2.5 border-b border-border/30">
-                  {/* Unified single-row Search / Command Bar + Tape + Filters + Saved */}
-                  <div className="flex items-center gap-2">
+                  {/* Search / Command Bar + Tape | Full toggle + Filters + Saved (2 tidy rows on mobile, 1 row on desktop) */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
                       <input
@@ -1104,61 +1104,82 @@ const Index = () => {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setCommandBarOpen(true)}
-                        aria-label="Open command bar (⌘K)"
-                        title="Open Command Bar (⌘K / Ctrl+K)"
-                        className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 px-2 py-1 font-mono text-[10px] font-bold leading-none text-muted-foreground hover:border-amber-400/50 hover:text-foreground transition-colors"
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+                      {/* Explicit Tape | Full segmented density switch (always labeled on mobile & desktop) */}
+                      <div
+                        role="group"
+                        aria-label="Wire display mode"
+                        className="inline-flex items-center rounded-full border border-border/60 bg-muted/30 p-0.5 shrink-0"
                       >
-                        <Terminal className="h-2.5 w-2.5 text-amber-400/80" />
-                        <span>⌘K</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setFeedDensity('tape')}
+                          aria-pressed={feedDensity === 'tape'}
+                          title="Headline-only Tape view (click any row to expand)"
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold leading-none transition-colors touch-manipulation select-none ${
+                            feedDensity === 'tape'
+                              ? 'bg-amber-500/20 text-amber-300 shadow-sm'
+                              : 'text-muted-foreground/70 hover:text-foreground'
+                          }`}
+                        >
+                          <List className="h-2.5 w-2.5 shrink-0" />
+                          <span>Tape</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFeedDensity('full')}
+                          aria-pressed={feedDensity === 'full'}
+                          title="Full editorial cards"
+                          className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-bold leading-none transition-colors touch-manipulation select-none ${
+                            feedDensity === 'full'
+                              ? 'bg-foreground/15 text-foreground shadow-sm'
+                              : 'text-muted-foreground/70 hover:text-foreground'
+                          }`}
+                        >
+                          <span>Full</span>
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setFeedDensity((mode) => (mode === 'tape' ? 'full' : 'tape'))}
-                        aria-pressed={feedDensity === 'tape'}
-                        aria-label={feedDensity === 'tape' ? 'Switch to full editorial cards' : 'Switch to headline-only terminal tape'}
-                        title={feedDensity === 'tape' ? 'Terminal Tape view (click for full cards)' : 'Switch to headline-only Terminal Tape'}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] sm:text-[11px] font-semibold leading-none transition-colors touch-manipulation ${
-                          feedDensity === 'tape'
-                            ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
-                            : 'border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <List className="h-3 w-3" />
-                        <span className="hidden xs:inline sm:inline">Tape</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setCommandBarOpen(true)}
+                          aria-label="Open command bar (⌘K)"
+                          title="Open Command Bar (⌘K / Ctrl+K)"
+                          className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 px-2 py-1 font-mono text-[10px] font-bold leading-none text-muted-foreground hover:border-amber-400/50 hover:text-foreground transition-colors"
+                        >
+                          <Terminal className="h-2.5 w-2.5 text-amber-400/80" />
+                          <span>⌘K</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setFilterMenuOpen(true)}
-                        aria-label={`Wire filters (${filterBadgeLabel})`}
-                        aria-expanded={filterMenuOpen}
-                        className={filterTriggerClassName}
-                      >
-                        <SlidersHorizontal className="h-3 w-3" />
-                        <span>{filterBadgeLabel}</span>
-                        <ChevronDown className={`h-3 w-3 opacity-60 transition-transform ${filterMenuOpen ? 'rotate-180' : ''}`} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterMenuOpen(true)}
+                          aria-label={`Wire filters (${filterBadgeLabel})`}
+                          aria-expanded={filterMenuOpen}
+                          className={filterTriggerClassName}
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                          <span>{filterBadgeLabel}</span>
+                          <ChevronDown className={`h-3 w-3 opacity-60 transition-transform ${filterMenuOpen ? 'rotate-180' : ''}`} />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setSavedOnly((v) => !v)}
-                        aria-pressed={savedOnly}
-                        aria-label={savedCount > 0 ? `Saved wires (${savedCount})` : 'Saved wires'}
-                        title="Show bookmarked wires"
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] sm:text-[11px] font-semibold leading-none transition-colors ${
-                          savedOnly
-                            ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
-                            : 'border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <Bookmark className={`h-3 w-3 ${savedOnly ? 'fill-current' : ''}`} />
-                        {savedCount > 0 && <span className="tabular-nums">{savedCount}</span>}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setSavedOnly((v) => !v)}
+                          aria-pressed={savedOnly}
+                          aria-label={savedCount > 0 ? `Saved wires (${savedCount})` : 'Saved wires'}
+                          title="Show bookmarked wires"
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] sm:text-[11px] font-semibold leading-none transition-colors ${
+                            savedOnly
+                              ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                              : 'border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <Bookmark className={`h-3 w-3 ${savedOnly ? 'fill-current' : ''}`} />
+                          {savedCount > 0 && <span className="tabular-nums">{savedCount}</span>}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
