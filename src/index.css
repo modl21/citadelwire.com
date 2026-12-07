@@ -630,7 +630,7 @@ body {
   bottom: 0;
   width: var(--rail-w);
   padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
-  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;

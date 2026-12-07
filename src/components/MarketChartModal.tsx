@@ -231,6 +231,17 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
   const { data: stats } = useCoinStats(config.market, open);
 
   useEffect(() => {
+    const onSpanSync = (event: Event) => {
+      const next = (event as CustomEvent<number>).detail;
+      if (Number.isInteger(next) && next >= 0 && next < CHART_SPANS.length) {
+        setStoredSpanIdx(next);
+      }
+    };
+    window.addEventListener('citadel-wire:chart-span-change', onSpanSync);
+    return () => window.removeEventListener('citadel-wire:chart-span-change', onSpanSync);
+  }, [setStoredSpanIdx]);
+
+  useEffect(() => {
     setHoverIdx(null);
   }, [activeKey, safeSpanIdx]);
 
@@ -337,7 +348,10 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               <button
                 key={s.label}
                 type="button"
-                onClick={() => setStoredSpanIdx(i)}
+                onClick={() => {
+                  setStoredSpanIdx(i);
+                  window.dispatchEvent(new CustomEvent<number>('citadel-wire:chart-span-change', { detail: i }));
+                }}
                 className={cn(
                   'rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors',
                   i === safeSpanIdx
