@@ -618,3 +618,41 @@ body {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* Independent fixed chart rails: detached from document scroll so iOS Safari and
+   home-screen standalone PWAs in landscape back each rail with its own native scroll
+   view (position: sticky + overflow-y: auto fails to scroll independently in iOS WebKit). */
+.chart-rail-fixed {
+  --rail-w: 170px;
+  --rail-pad: 0px;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: var(--rail-w);
+  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  z-index: 30;
+}
+@media (min-width: 1280px) {
+  .chart-rail-fixed {
+    --rail-w: 260px;
+    --rail-pad: 1.5rem;
+  }
+}
+@media (min-width: 1536px) {
+  .chart-rail-fixed {
+    --rail-w: 300px;
+    --rail-pad: 1.5rem;
+  }
+}
+.chart-rail-left {
+  left: max(calc(var(--rail-pad) + env(safe-area-inset-left, 0px)), calc(50% - 22.5rem - var(--rail-w)));
+}
+.chart-rail-right {
+  right: max(calc(var(--rail-pad) + env(safe-area-inset-right, 0px)), calc(50% - 22.5rem - var(--rail-w)));
+}

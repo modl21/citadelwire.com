@@ -57,18 +57,21 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
   if (!visible) return null;
 
   return (
-    <aside
-      aria-label={side === 'left' ? 'Bitcoin and financial charts' : 'Gold, oil and mining charts'}
-      className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0 sticky top-0 self-start max-h-screen overflow-y-auto pt-3 pb-8 safe-top scrollbar-none"
-    >
-      {armed ? (
-        <Suspense fallback={<Skeleton className="h-[240px] w-full rounded-xl" />}>
-          <Charts enabled={visible} />
-        </Suspense>
-      ) : (
-        <Skeleton className="h-[240px] w-full rounded-xl" />
-      )}
-    </aside>
+    <>
+      <div aria-hidden="true" className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0" />
+      <aside
+        aria-label={side === 'left' ? 'Bitcoin and financial charts' : 'Gold, oil and mining charts'}
+        className={`chart-rail-fixed ${side === 'left' ? 'chart-rail-left' : 'chart-rail-right'} scrollbar-none`}
+      >
+        {armed ? (
+          <Suspense fallback={<Skeleton className="h-[240px] w-full rounded-xl" />}>
+            <Charts enabled={visible} />
+          </Suspense>
+        ) : (
+          <Skeleton className="h-[240px] w-full rounded-xl" />
+        )}
+      </aside>
+    </>
   );
 });
 

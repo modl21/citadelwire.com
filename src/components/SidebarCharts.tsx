@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils';
 // The library pools observers; hidden rails disconnect entirely. Keep panels
 // mounted for range selection/cache, but only fetch or draw visible panels.
 function useVisiblePanel(enabled: boolean) {
-  const { ref, inView } = useInView({ skip: !enabled, fallbackInView: true });
+  const { ref, inView } = useInView({ skip: !enabled, fallbackInView: true, rootMargin: '150px 0px' });
   return { ref, active: enabled && inView };
 }
 

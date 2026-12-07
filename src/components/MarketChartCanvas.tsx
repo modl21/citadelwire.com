@@ -64,6 +64,7 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const hoverIdxRef = useRef<number | null>(null);
   const isPointerDownRef = useRef(false);
+  const touchGestureRef = useRef<{ x: number; y: number; mode: 'undecided' | 'scrub' | 'scroll' } | null>(null);
 
   const notifyHover = useCallback(
     (idx: number | null) => {
@@ -352,6 +353,12 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       isPointerDownRef.current = true;
+      if (!expanded && event.pointerType === 'touch') {
+        // Defer compact sidebar touch scrubbing until horizontal intent is clear
+        // so vertical rail scrolling on iOS starts with zero JS/repaint interference.
+        touchGestureRef.current = { x: event.clientX, y: event.clientY, mode: 'undecided' };
+        return;
+      }
       if (expanded && event.currentTarget.setPointerCapture) {
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -366,14 +373,34 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.pointerType === 'touch' && !isPointerDownRef.current) return;
+      if (event.pointerType === 'touch') {
+        if (!isPointerDownRef.current) return;
+        if (!expanded) {
+          const gesture = touchGestureRef.current;
+          if (!gesture || gesture.mode === 'scroll') return;
+          if (gesture.mode === 'undecided') {
+            const dx = Math.abs(event.clientX - gesture.x);
+            const dy = Math.abs(event.clientY - gesture.y);
+            if (dy > 6 && dy >= dx) {
+              gesture.mode = 'scroll';
+              return;
+            }
+            if (dx > 8 && dx > dy * 1.4) {
+              gesture.mode = 'scrub';
+            } else {
+              return;
+            }
+          }
+        }
+      }
       updateIndexFromClientX(event.clientX);
     },
-    [updateIndexFromClientX],
+    [expanded, updateIndexFromClientX],
   );
 
   const clearHover = useCallback(() => {
     isPointerDownRef.current = false;
+    touchGestureRef.current = null;
     if (hoverIdxRef.current !== null) {
       notifyHover(null);
       draw();
