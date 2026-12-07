@@ -393,7 +393,7 @@ export function buildDefaultOgSvg() {
   `;
   return renderCardShell({
     palette: { ...palette, label: 'LIVE DISPATCH' },
-    metaText: 'CURATED BY ODELL  ·  NOSTR & RSS',
+    metaText: 'CURATED BY ODELL',
     bodySvg,
     marketTicks: [],
   });
