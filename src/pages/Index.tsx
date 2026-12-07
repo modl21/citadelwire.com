@@ -59,7 +59,7 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
   return (
     <aside
       aria-label={side === 'left' ? 'Bitcoin and financial charts' : 'Gold, oil and mining charts'}
-      className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0 sticky top-[130px] self-start max-h-[calc(100vh-150px)] overflow-y-auto py-4 scrollbar-none"
+      className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0 sticky top-0 self-start max-h-screen overflow-y-auto pt-3 pb-8 safe-top scrollbar-none"
     >
       {armed ? (
         <Suspense fallback={<Skeleton className="h-[240px] w-full rounded-xl" />}>
@@ -744,49 +744,6 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-background safe-x">
-      {/* Sticky header: brand + live price ticker stay pinned; schedule sits below on mobile for extra reading room */}
-      <header className="sticky top-0 z-50 safe-top bg-background/95 md:bg-background/85 md:backdrop-blur-md border-b border-border/40">
-        {/* Top row: identity + refresh */}
-        <div className="max-w-2xl mx-auto px-3 sm:px-6 pt-3 pb-2 flex items-center justify-between gap-1.5">
-          <BrandIdentity />
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            <VisitorCounter />
-            <div
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 sm:px-2.5 py-1 text-[11px] font-semibold text-emerald-400"
-              title="Auto refresh is enabled. New CITADEL WIRE posts appear automatically without interrupting playback."
-              aria-label="Auto refresh enabled"
-            >
-              <Radio className="h-3.5 w-3.5 animate-pulse" />
-              <span className="hidden sm:inline">Live</span>
-              <span className="hidden md:inline text-emerald-300/80">Auto-refresh</span>
-            </div>
-            <RssButton />
-            <ThemeToggleButton />
-            <DonateButton />
-            <button
-              onClick={() => window.location.reload()}
-              className="hidden p-2 rounded-full hover:bg-muted/60 transition-colors text-muted-foreground/50 hover:text-foreground sm:inline-flex"
-              title="Refresh"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Ticker row */}
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-2 sm:pb-1.5 overflow-x-auto scrollbar-none">
-          <TickerBar />
-        </div>
-
-        {/* Desktop/tablet schedule row — pinned inside header */}
-        <div className="hidden sm:block max-w-2xl mx-auto px-4 sm:px-6 pb-2.5 border-t border-border/20 pt-2">
-          <WireSchedule />
-        </div>
-      </header>
-
-      {/* Mobile schedule strip — scrolls away & expands on tap to preserve mobile reading viewport */}
-      <MobileScheduleStrip />
-
       {/* Floating pill when live wires arrive while scrolled down */}
       {pendingNewWiresCount > 0 && (
         <div className="fixed top-[92px] sm:top-[146px] left-1/2 -translate-x-1/2 z-40">
@@ -801,12 +758,55 @@ const Index = () => {
         </div>
       )}
 
-      {/* Chart rails on wide desktops and landscape touch viewports. */}
+      {/* Three-column desktop layout: left & right chart rails start flush at the top beside the center header */}
       <div className="flex justify-center gap-6 xl:px-6">
         <ChartSidebar side="left" />
 
-        {/* Center column — main content */}
+        {/* Center column — sticky header + main content */}
         <div className="w-full max-w-2xl min-w-0">
+          {/* Sticky header: brand + live price ticker stay pinned; schedule sits below on mobile for extra reading room */}
+          <header className="sticky top-0 z-50 safe-top bg-background/95 md:bg-background/85 md:backdrop-blur-md border-b border-border/40">
+            {/* Top row: identity + refresh */}
+            <div className="px-3 sm:px-6 pt-3 pb-2 flex items-center justify-between gap-1.5">
+              <BrandIdentity />
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+                <VisitorCounter />
+                <div
+                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 sm:px-2.5 py-1 text-[11px] font-semibold text-emerald-400"
+                  title="Auto refresh is enabled. New CITADEL WIRE posts appear automatically without interrupting playback."
+                  aria-label="Auto refresh enabled"
+                >
+                  <Radio className="h-3.5 w-3.5 animate-pulse" />
+                  <span className="hidden sm:inline">Live</span>
+                  <span className="hidden md:inline text-emerald-300/80">Auto-refresh</span>
+                </div>
+                <RssButton />
+                <ThemeToggleButton />
+                <DonateButton />
+                <button
+                  onClick={() => window.location.reload()}
+                  className="hidden p-2 rounded-full hover:bg-muted/60 transition-colors text-muted-foreground/50 hover:text-foreground sm:inline-flex"
+                  title="Refresh"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Ticker row */}
+            <div className="px-4 sm:px-6 pb-2 sm:pb-1.5 overflow-x-auto scrollbar-none">
+              <TickerBar />
+            </div>
+
+            {/* Desktop/tablet schedule row — pinned inside header */}
+            <div className="hidden sm:block px-4 sm:px-6 pb-2.5 border-t border-border/20 pt-2">
+              <WireSchedule />
+            </div>
+          </header>
+
+          {/* Mobile schedule strip — scrolls away & expands on tap to preserve mobile reading viewport */}
+          <MobileScheduleStrip />
+
           {/* Profile info — compact on mobile, full on desktop */}
           <ProfileMetaBar />
 
