@@ -102,21 +102,29 @@ function formatCompactUsd(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
+function formatPctCompact(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value >= 0 ? '+' : '';
+  if (abs >= 1000) return `${sign}${Math.round(value).toLocaleString('en-US')}%`;
+  if (abs >= 100) return `${sign}${value.toFixed(1)}%`;
+  return `${sign}${value.toFixed(2)}%`;
+}
+
 function PctCell({ label, value }: { label: string; value: number | null | undefined }) {
   const valid = value !== null && value !== undefined && Number.isFinite(value);
   const isUp = valid && value >= 0;
   return (
-    <div className="flex flex-col items-center rounded-lg border border-border/40 bg-muted/20 px-2 py-1.5">
+    <div className="flex flex-col items-center rounded-lg border border-border/40 bg-muted/20 px-1 sm:px-2 py-1.5 min-w-0">
       <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/60">
         {label}
       </span>
       <span
         className={cn(
-          'mt-0.5 text-[11px] font-bold tabular-nums',
+          'mt-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap',
           !valid ? 'text-muted-foreground/40' : isUp ? 'text-emerald-400' : 'text-red-400',
         )}
       >
-        {valid ? `${isUp ? '+' : ''}${value.toFixed(2)}%` : '—'}
+        {valid ? formatPctCompact(value) : '—'}
       </span>
     </div>
   );
@@ -334,11 +342,12 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               />
             )}
 
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
               <PctCell label="24h" value={stats.priceChangePct24h} />
               <PctCell label="7d" value={stats.priceChangePct7d} />
               <PctCell label="30d" value={stats.priceChangePct30d} />
               <PctCell label="1Y" value={stats.priceChangePct1y} />
+              <PctCell label="5Y" value={stats.priceChangePct5y} />
             </div>
 
             {stats.volume24h !== null && (
@@ -354,7 +363,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
 
         {/* Source Footer */}
         <div className="flex items-center justify-between border-t border-border/40 px-4 py-2 text-[10px] text-muted-foreground/50">
-          <span>Historical 1Y series via Citadel Wire archive</span>
+          <span>Historical 1Y–5Y series via Citadel Wire archive</span>
           <a
             href={config.sourceUrl}
             target="_blank"

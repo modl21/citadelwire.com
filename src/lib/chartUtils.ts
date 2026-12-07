@@ -14,19 +14,21 @@ export const CHART_SPANS = [
   { label: '30D', days: 30 },
   { label: '6M', days: 180 },
   { label: '1Y', days: 365 },
+  { label: '5Y', days: 1825 },
 ] as const;
 
 export interface HyperliquidMarketConfig {
   coin: string;
   dex?: string;
+  yahooSymbol?: string;
 }
 
 export const MARKETS: Record<string, HyperliquidMarketConfig> = {
-  BTC: { coin: 'BTC' },
-  SP500: { coin: 'xyz:SP500', dex: 'xyz' },
-  XAUT: { coin: 'xyz:GOLD', dex: 'xyz' },
-  BRENTOIL: { coin: 'xyz:BRENTOIL', dex: 'xyz' },
-  US10Y: { coin: 'para:10Y', dex: 'para' },
+  BTC: { coin: 'BTC', yahooSymbol: 'BTC-USD' },
+  SP500: { coin: 'xyz:SP500', dex: 'xyz', yahooSymbol: '^GSPC' },
+  XAUT: { coin: 'xyz:GOLD', dex: 'xyz', yahooSymbol: 'GC=F' },
+  BRENTOIL: { coin: 'xyz:BRENTOIL', dex: 'xyz', yahooSymbol: 'BZ=F' },
+  US10Y: { coin: 'para:10Y', dex: 'para', yahooSymbol: '^TNX' },
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -129,6 +131,78 @@ function getChartInterval(days: number): string {
   return '1d';
 }
 
+interface YahooChartResponse {
+  chart?: {
+    result?: Array<{
+      timestamp?: unknown[];
+      indicators?: {
+        quote?: Array<{
+          close?: unknown[];
+        }>;
+      };
+    }>;
+  };
+}
+
+const pendingYahooRequests = new Map<string, Promise<number[][]>>();
+const cachedYahooResponses = new Map<string, { expiresAt: number; data: number[][] }>();
+const YAHOO_CACHE_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Live fallback for multi-year (>1Y) series when the build-time /markets.json
+ * snapshot is absent or does not yet include the 5Y series.
+ */
+async function fetchYahooWeekly5y(symbol: string): Promise<number[][]> {
+  const cached = cachedYahooResponses.get(symbol);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const existing = pendingYahooRequests.get(symbol);
+  if (existing) return existing;
+
+  const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5y&interval=1wk`;
+  const parsePayload = (payload: YahooChartResponse): number[][] => {
+    const result = payload.chart?.result?.[0];
+    const timestamps = result?.timestamp;
+    const closes = result?.indicators?.quote?.[0]?.close;
+    if (!Array.isArray(timestamps) || !Array.isArray(closes)) return [];
+
+    const points: number[][] = [];
+    for (let i = 0; i < timestamps.length; i++) {
+      const ts = timestamps[i];
+      const close = closes[i];
+      if (typeof ts === 'number' && typeof close === 'number' && Number.isFinite(close) && close > 0) {
+        points.push([ts * 1000, close]);
+      }
+    }
+    return points;
+  };
+
+  const pending = (async (): Promise<number[][]> => {
+    for (const url of [targetUrl, `${CORS_PROXY}${encodeURIComponent(targetUrl)}`]) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+        if (!res.ok) continue;
+        const json = (await res.json()) as YahooChartResponse;
+        const points = parsePayload(json);
+        if (points.length >= 2) {
+          cachedYahooResponses.set(symbol, { expiresAt: Date.now() + YAHOO_CACHE_TTL_MS, data: points });
+          return points;
+        }
+      } catch {
+        // Try next endpoint
+      }
+    }
+    return [];
+  })().finally(() => {
+    pendingYahooRequests.delete(symbol);
+  });
+
+  pendingYahooRequests.set(symbol, pending);
+  return pending;
+}
+
 const STATIC_INTRADAY_MAX_AGE_MS = 45 * 60 * 1000;
 const STATIC_DAILY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
@@ -141,10 +215,21 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
       const staticSeries = snapshotKey ? snapshot?.charts?.[snapshotKey]?.[String(days)] : undefined;
       const maxAge = days >= 180 ? STATIC_DAILY_MAX_AGE_MS : STATIC_INTRADAY_MAX_AGE_MS;
 
-      // Fast path: serve stitched build-time CDN snapshot (gives full 6M/1Y backfill
+      // Fast path: serve stitched build-time CDN snapshot (gives full 6M/1Y/5Y backfill
       // even for newer xyz:/para: perps and avoids 20+ Hyperliquid calls per visit).
       if (staticSeries && staticSeries.length >= 2 && isMarketsSnapshotFresh(snapshot, maxAge)) {
         return staticSeries;
+      }
+
+      // Multi-year spans (>1Y): Hyperliquid lacks 5Y history, so prefer Yahoo weekly fallback
+      if (days > 365 && market.yahooSymbol) {
+        const yahooSeries = await fetchYahooWeekly5y(market.yahooSymbol);
+        if (yahooSeries.length >= 2) {
+          return yahooSeries;
+        }
+        if (staticSeries && staticSeries.length >= 2) {
+          return staticSeries;
+        }
       }
 
       try {
@@ -164,7 +249,7 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
           .map((candle) => [candle.t, Number(candle.c)] as [number, number])
           .filter(([, close]) => Number.isFinite(close) && close > 0);
 
-        // If static 6M/1Y series has deeper historical coverage than live Hyperliquid, prefer stitched static.
+        // If static 6M/1Y/5Y series has deeper historical coverage than live Hyperliquid, prefer stitched static.
         if (days >= 180 && staticSeries && staticSeries.length > liveSeries.length) {
           return staticSeries;
         }
@@ -242,6 +327,7 @@ export interface CoinStats {
   priceChangePct7d: number | null;
   priceChangePct30d: number | null;
   priceChangePct1y?: number | null;
+  priceChangePct5y?: number | null;
 }
 
 function parseNumber(value: string | undefined | null): number | null {
@@ -282,9 +368,9 @@ async function fetchHistoricalClose(
   }
 }
 
-async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<CoinStats> {
+async function fetchStatsForMarket(market: HyperliquidMarketConfig, hasStatic5y: boolean): Promise<CoinStats> {
   const now = Date.now();
-  const [metaAndContexts, candles, close7dAgo, close30dAgo, close1yAgo] = await Promise.all([
+  const [metaAndContexts, candles, close7dAgo, close30dAgo, close1yAgo, yahoo5y] = await Promise.all([
     postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({
       type: 'metaAndAssetCtxs',
       ...(market.dex !== undefined ? { dex: market.dex } : {}),
@@ -302,6 +388,7 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
     // Fetch a small daily slice around 30 days ago (handles weekend gaps) instead of 720 hourly candles.
     fetchHistoricalClose(market, now - (31 * DAY_MS), now - (27 * DAY_MS), '1d'),
     fetchHistoricalClose(market, now - (366 * DAY_MS), now - (360 * DAY_MS), '1d'),
+    !hasStatic5y && market.yahooSymbol ? fetchYahooWeekly5y(market.yahooSymbol) : Promise.resolve([]),
   ]);
 
   const [meta, contexts] = metaAndContexts;
@@ -315,6 +402,12 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
 
   const highs = candles.map((candle) => Number(candle.h)).filter((value) => Number.isFinite(value) && value > 0);
   const lows = candles.map((candle) => Number(candle.l)).filter((value) => Number.isFinite(value) && value > 0);
+  const effectiveClose1yAgo =
+    close1yAgo ??
+    (yahoo5y.length >= 2
+      ? yahoo5y.find(([ts]) => ts >= now - 372 * DAY_MS)?.[1] ?? null
+      : null);
+  const close5yAgo = yahoo5y.length >= 2 ? yahoo5y[0][1] : null;
 
   return {
     currentPrice,
@@ -332,19 +425,26 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig): Promise<Coi
     priceChangePct24h,
     priceChangePct7d: pctChange(currentPrice, close7dAgo),
     priceChangePct30d: pctChange(currentPrice, close30dAgo),
-    priceChangePct1y: pctChange(currentPrice, close1yAgo),
+    priceChangePct1y: pctChange(currentPrice, effectiveClose1yAgo),
+    priceChangePct5y: pctChange(currentPrice, close5yAgo),
   };
 }
 
 function enrichStatsFromSnapshot(
   stats: CoinStats,
   series1y: number[][] | undefined,
+  series5y: number[][] | undefined,
 ): CoinStats {
   let next = stats;
   if ((next.priceChangePct1y === undefined || next.priceChangePct1y === null) && series1y && series1y.length >= 2) {
     const first = series1y[0][1];
     const last = next.currentPrice ?? series1y[series1y.length - 1][1];
     next = { ...next, priceChangePct1y: pctChange(last, first) };
+  }
+  if ((next.priceChangePct5y === undefined || next.priceChangePct5y === null) && series5y && series5y.length >= 2) {
+    const first = series5y[0][1];
+    const last = next.currentPrice ?? series5y[series5y.length - 1][1];
+    next = { ...next, priceChangePct5y: pctChange(last, first) };
   }
   if ((next.currentPrice === undefined || next.currentPrice === null) && series1y && series1y.length > 0) {
     next = { ...next, currentPrice: series1y[series1y.length - 1][1] };
@@ -360,16 +460,17 @@ export function useCoinStats(market: HyperliquidMarketConfig, enabled: boolean) 
       const snapshot = snapshotKey ? await fetchMarketsSnapshot() : null;
       const staticStats = snapshotKey ? snapshot?.stats?.[snapshotKey] : undefined;
       const static1y = snapshotKey ? snapshot?.charts?.[snapshotKey]?.['365'] : undefined;
+      const static5y = snapshotKey ? snapshot?.charts?.[snapshotKey]?.['1825'] : undefined;
 
       if (staticStats && isMarketsSnapshotFresh(snapshot, STATIC_INTRADAY_MAX_AGE_MS)) {
-        return enrichStatsFromSnapshot(staticStats, static1y);
+        return enrichStatsFromSnapshot(staticStats, static1y, static5y);
       }
 
       try {
-        const liveStats = await fetchStatsForMarket(market);
-        return enrichStatsFromSnapshot(liveStats, static1y);
+        const liveStats = await fetchStatsForMarket(market, Boolean(static5y && static5y.length >= 2));
+        return enrichStatsFromSnapshot(liveStats, static1y, static5y);
       } catch (err) {
-        if (staticStats) return enrichStatsFromSnapshot(staticStats, static1y);
+        if (staticStats) return enrichStatsFromSnapshot(staticStats, static1y, static5y);
         throw err;
       }
     },

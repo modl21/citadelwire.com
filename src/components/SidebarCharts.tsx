@@ -118,7 +118,7 @@ function ChartPanel({
           </button>
         </div>
         {/* Time span tabs (persisted across visits) */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center justify-between gap-0.5">
           {CHART_SPANS.map((s, i) => (
             <button
               key={s.label}
@@ -128,7 +128,7 @@ function ChartPanel({
                 setStoredIdx(i);
               }}
               className={cn(
-                'px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors',
+                'px-1 xl:px-1.5 py-0.5 rounded text-[9.5px] xl:text-[10px] font-semibold transition-colors',
                 i === activeIdx
                   ? activeAccent
                   : 'text-muted-foreground/40 hover:text-muted-foreground/70 hover:bg-muted/30',
@@ -260,6 +260,7 @@ function StatsPanel({ stats, symbol, hideMarketCap, hideCirculating, hideMaxSupp
         <StatRow label="7d" value={<PctBadge value={stats.priceChangePct7d} />} />
         <StatRow label="30d" value={<PctBadge value={stats.priceChangePct30d} />} />
         <StatRow label="1Y" value={<PctBadge value={stats.priceChangePct1y} />} />
+        <StatRow label="5Y" value={<PctBadge value={stats.priceChangePct5y} />} />
 
         {/* ATH */}
         {stats.ath !== null && (
@@ -392,6 +393,30 @@ function formatTxFee(value: number | null): string {
   return value === null ? '—' : `${value.toFixed(0)} sats`;
 }
 
+function downsampleWeekly(points: [number, number][]): [number, number][] {
+  if (points.length <= 2) return points;
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const keep = new Set<number>([0, points.length - 1]);
+  let minIdx = 0;
+  let maxIdx = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (points[i][1] < points[minIdx][1]) minIdx = i;
+    if (points[i][1] > points[maxIdx][1]) maxIdx = i;
+  }
+  keep.add(minIdx);
+  keep.add(maxIdx);
+  let lastTs = points[0][0];
+  for (let i = 1; i < points.length - 1; i++) {
+    if (points[i][0] - lastTs >= weekMs) {
+      keep.add(i);
+      lastTs = points[i][0];
+    }
+  }
+  return Array.from(keep)
+    .sort((a, b) => a - b)
+    .map((idx) => points[idx]);
+}
+
 function useMempoolHashrate(days: number, enabled: boolean) {
   return useQuery<number[][]>({
     queryKey: ['mempool-hashrate', days],
@@ -404,14 +429,15 @@ function useMempoolHashrate(days: number, enabled: boolean) {
       }
 
       try {
-        const span = days === 1 ? '1d' : days === 7 ? '1w' : days === 30 ? '1m' : days === 180 ? '6m' : '1y';
+        const span = days === 1 ? '1d' : days === 7 ? '1w' : days === 30 ? '1m' : days === 180 ? '6m' : days <= 365 ? '1y' : 'all';
         const res = await fetch(`https://mempool.space/api/v1/mining/hashrate/${span}`, {
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(span === 'all' ? 12000 : 8000),
         });
         if (!res.ok) throw new Error('Failed to fetch hashrate');
         const data: unknown = await res.json();
         if (!data || typeof data !== 'object') throw new Error('Invalid hashrate response');
         const hashrates = Array.isArray((data as Record<string, unknown>).hashrates) ? (data as Record<string, unknown[]>).hashrates : [];
+        const cutoffMs = days > 365 ? Date.now() - days * 24 * 60 * 60 * 1000 : 0;
 
         const liveSeries = hashrates.flatMap((entry) => {
           if (!entry || typeof entry !== 'object') return [];
@@ -419,9 +445,13 @@ function useMempoolHashrate(days: number, enabled: boolean) {
           const timestamp = typeof record.timestamp === 'number' ? record.timestamp : null;
           const avgHashrate = typeof record.avgHashrate === 'number' && Number.isFinite(record.avgHashrate) ? record.avgHashrate : null;
           if (timestamp === null || avgHashrate === null || avgHashrate <= 0) return [];
-          return [[timestamp * 1000, avgHashrate / 1e18] as [number, number]];
+          const tsMs = timestamp * 1000;
+          if (tsMs < cutoffMs) return [];
+          return [[tsMs, avgHashrate / 1e18] as [number, number]];
         });
-        if (liveSeries.length >= 2) return liveSeries;
+        if (liveSeries.length >= 2) {
+          return days > 365 ? downsampleWeekly(liveSeries) : liveSeries;
+        }
       } catch {
         // Fall through to static snapshot
       }
@@ -460,7 +490,7 @@ function MempoolHashrateChart({ enabled }: { enabled: boolean }) {
           </a>
           <span className="text-[9px] text-muted-foreground/40 ml-auto">EH/s</span>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center justify-between gap-0.5">
           {CHART_SPANS.map((s, i) => (
             <button
               key={s.label}
@@ -470,7 +500,7 @@ function MempoolHashrateChart({ enabled }: { enabled: boolean }) {
                 setStoredIdx(i);
               }}
               className={cn(
-                'px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors',
+                'px-1 xl:px-1.5 py-0.5 rounded text-[9.5px] xl:text-[10px] font-semibold transition-colors',
                 i === activeIdx
                   ? 'bg-emerald-500/20 text-emerald-300'
                   : 'text-muted-foreground/40 hover:text-muted-foreground/70 hover:bg-muted/30',

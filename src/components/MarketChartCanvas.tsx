@@ -34,6 +34,9 @@ function formatAxisTick(tsMs: number, spanDays: number): string {
   if (spanDays <= 1) {
     return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
   }
+  if (spanDays >= 1000) {
+    return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  }
   if (spanDays >= 300) {
     return d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
   }

@@ -160,13 +160,53 @@ function sliceByDays(points, days, nowMs) {
   return sliced.length >= 2 ? sliced : points.slice(-Math.min(points.length, days));
 }
 
+/**
+ * Downsample a multi-year daily series to ~weekly intervals for fast CDN delivery
+ * in markets.json while preserving the exact first/last points and 5Y high/low.
+ */
+function downsampleSeries(points, intervalDays = 7) {
+  if (!Array.isArray(points) || points.length <= 2) return points || [];
+
+  const intervalMs = intervalDays * DAY_MS;
+  const keepIndices = new Set([0, points.length - 1]);
+
+  let minIdx = 0;
+  let maxIdx = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (points[i][1] < points[minIdx][1]) minIdx = i;
+    if (points[i][1] > points[maxIdx][1]) maxIdx = i;
+  }
+  keepIndices.add(minIdx);
+  keepIndices.add(maxIdx);
+
+  let lastKeptTs = points[0][0];
+  for (let i = 1; i < points.length - 1; i++) {
+    if (points[i][0] - lastKeptTs >= intervalMs) {
+      keepIndices.add(i);
+      lastKeptTs = points[i][0];
+    }
+  }
+
+  return Array.from(keepIndices)
+    .sort((a, b) => a - b)
+    .map((idx) => points[idx]);
+}
+
+function needsFiveYearBackfill(existingPoints, nowMs) {
+  if (!Array.isArray(existingPoints) || existingPoints.length < 1000) return true;
+  const earliest = existingPoints[0]?.[0];
+  if (typeof earliest !== 'number') return true;
+  return earliest > nowMs - 1805 * DAY_MS;
+}
+
 function findCloseDaysAgo(dailySeries, daysAgo, nowMs) {
   const targetMs = nowMs - daysAgo * DAY_MS;
+  const maxDiffMs = daysAgo >= 365 ? 7 * DAY_MS : 4 * DAY_MS;
   let best = null;
   let bestDiff = Infinity;
   for (const [ts, close] of dailySeries) {
     const diff = Math.abs(ts - targetMs);
-    if (diff < bestDiff && diff <= 4 * DAY_MS) {
+    if (diff < bestDiff && diff <= maxDiffMs) {
       bestDiff = diff;
       best = close;
     }
@@ -174,22 +214,27 @@ function findCloseDaysAgo(dailySeries, daysAgo, nowMs) {
   return best;
 }
 
-async function fetchMempoolData() {
+async function fetchMempoolData(needsHashrate5yBackfill = false, nowMs = Date.now()) {
+  const spansToFetch = needsHashrate5yBackfill
+    ? [...MEMPOOL_HASHRATE_SPANS, { days: 1825, apiSpan: 'all' }]
+    : MEMPOOL_HASHRATE_SPANS;
+
   const [heightRes, feesRes, diffRes, rewardRes, ...hashrateResults] = await Promise.all([
     fetch('https://mempool.space/api/blocks/tip/height', { signal: AbortSignal.timeout(6000) }).catch(() => null),
     fetch('https://mempool.space/api/v1/fees/recommended', { signal: AbortSignal.timeout(6000) }).catch(() => null),
     fetch('https://mempool.space/api/v1/difficulty-adjustment', { signal: AbortSignal.timeout(6000) }).catch(() => null),
     fetch('https://mempool.space/api/v1/mining/reward-stats/1m', { signal: AbortSignal.timeout(6000) }).catch(() => null),
-    ...MEMPOOL_HASHRATE_SPANS.map(async ({ days, apiSpan }) => {
+    ...spansToFetch.map(async ({ days, apiSpan }) => {
       try {
         const res = await fetch(`https://mempool.space/api/v1/mining/hashrate/${apiSpan}`, {
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(apiSpan === 'all' ? 12000 : 8000),
         });
         if (!res.ok) return { days, points: [] };
         const data = await res.json();
         const hashrates = Array.isArray(data?.hashrates) ? data.hashrates : [];
+        const cutoffMs = apiSpan === 'all' ? nowMs - 1900 * DAY_MS : 0;
         const points = hashrates
-          .filter((e) => e && typeof e.timestamp === 'number' && typeof e.avgHashrate === 'number' && e.avgHashrate > 0)
+          .filter((e) => e && typeof e.timestamp === 'number' && typeof e.avgHashrate === 'number' && e.avgHashrate > 0 && e.timestamp * 1000 >= cutoffMs)
           .map((e) => [e.timestamp * 1000, roundVal(e.avgHashrate / 1e18, 2)]);
         return { days, points };
       } catch {
@@ -260,7 +305,7 @@ function findSpotPairIndex(meta, tokenName) {
 }
 
 /**
- * Prefetch all market charts (24H, 7D, 30D, 6M, 1Y), Key Stats, live ticker,
+ * Prefetch all market charts (24H, 7D, 30D, 6M, 1Y, 5Y), Key Stats, live ticker,
  * mempool stats, and permanently backfill daily price series into public/archive/prices.json.
  */
 export async function prefetchMarkets(publicDir, archiveDir) {
@@ -275,7 +320,7 @@ export async function prefetchMarkets(publicDir, archiveDir) {
     postHyperliquid({ type: 'metaAndAssetCtxs' }).catch(() => null),
     postHyperliquid({ type: 'metaAndAssetCtxs', dex: 'xyz' }).catch(() => null),
     postHyperliquid({ type: 'metaAndAssetCtxs', dex: 'para' }).catch(() => null),
-    fetchMempoolData(),
+    fetchMempoolData(needsFiveYearBackfill(existingDaily.HASHRATE, nowMs), nowMs),
   ]);
 
   const perpByDex = {
@@ -314,7 +359,7 @@ export async function prefetchMarkets(publicDir, archiveDir) {
     blockHeight: mempoolData.blockHeight,
   };
 
-  // 2. Fetch intraday + 1Y daily candles for all 5 markets + Yahoo 2Y backfill
+  // 2. Fetch intraday + 1Y daily candles for all 5 markets + Yahoo 5Y backfill when needed
   const charts = {};
   const stats = {};
 
@@ -331,9 +376,9 @@ export async function prefetchMarkets(publicDir, archiveDir) {
           }),
         ),
         fetchHyperliquidCandles(market.coin, '1d', nowMs - 366 * DAY_MS, nowMs),
-        // Always backfill from Yahoo when archive lacks full 365d coverage (or on initial run)
-        (existingDaily[market.key]?.length ?? 0) < 300
-          ? fetchYahooDaily(market.yahoo, '2y')
+        // Backfill full 5Y history from Yahoo once until archive spans ~5 years
+        needsFiveYearBackfill(existingDaily[market.key], nowMs)
+          ? fetchYahooDaily(market.yahoo, '5y')
           : Promise.resolve([]),
       ]);
 
@@ -360,10 +405,11 @@ export async function prefetchMarkets(publicDir, archiveDir) {
         }
       }
 
-      // Build seamless 6M (180d) and 1Y (365d) series from the stitched daily archive
+      // Build seamless 6M (180d), 1Y (365d), and weekly-sampled 5Y (1825d) series from the daily archive
       if (mergedDaily.length >= 2) {
         marketCharts['180'] = sliceByDays(mergedDaily, 180, nowMs);
         marketCharts['365'] = sliceByDays(mergedDaily, 365, nowMs);
+        marketCharts['1825'] = downsampleSeries(sliceByDays(mergedDaily, 1825, nowMs), 7);
       }
       charts[market.key] = marketCharts;
 
@@ -388,6 +434,9 @@ export async function prefetchMarkets(publicDir, archiveDir) {
       const close1yAgo =
         findCloseDaysAgo(mergedDaily, 365, nowMs) ??
         (marketCharts['365']?.[0]?.[1] ?? null);
+      const close5yAgo =
+        findCloseDaysAgo(mergedDaily, 1825, nowMs) ??
+        (marketCharts['1825']?.[0]?.[1] ?? null);
 
       stats[market.key] = {
         currentPrice: currentPrice !== null ? roundVal(currentPrice, market.decimals) : null,
@@ -406,20 +455,32 @@ export async function prefetchMarkets(publicDir, archiveDir) {
         priceChangePct7d: pctChange(currentPrice, close7dAgo),
         priceChangePct30d: pctChange(currentPrice, close30dAgo),
         priceChangePct1y: pctChange(currentPrice, close1yAgo),
+        priceChangePct5y: pctChange(currentPrice, close5yAgo),
       };
     }),
   );
 
-  // Merge mempool 1y hashrate into permanent daily price archive
-  if (mempoolData.hashrateCharts['365']?.length) {
-    nextDaily.HASHRATE = mergeDailySeries(existingDaily.HASHRATE, [], mempoolData.hashrateCharts['365'], 2);
+  // Merge mempool 5y backfill + 1y hashrate into permanent daily price archive
+  const mergedHashrateDaily = mergeDailySeries(
+    existingDaily.HASHRATE,
+    mempoolData.hashrateCharts['1825'],
+    mempoolData.hashrateCharts['365'],
+    2,
+  );
+  if (mergedHashrateDaily.length > 0) {
+    nextDaily.HASHRATE = mergedHashrateDaily;
   }
+
   charts.HASHRATE = { ...mempoolData.hashrateCharts };
+  delete charts.HASHRATE['1825'];
   if ((!charts.HASHRATE['365'] || charts.HASHRATE['365'].length < 2) && nextDaily.HASHRATE?.length >= 2) {
     charts.HASHRATE['365'] = sliceByDays(nextDaily.HASHRATE, 365, nowMs);
   }
   if ((!charts.HASHRATE['180'] || charts.HASHRATE['180'].length < 2) && nextDaily.HASHRATE?.length >= 2) {
     charts.HASHRATE['180'] = sliceByDays(nextDaily.HASHRATE, 180, nowMs);
+  }
+  if (nextDaily.HASHRATE?.length >= 2) {
+    charts.HASHRATE['1825'] = downsampleSeries(sliceByDays(nextDaily.HASHRATE, 1825, nowMs), 7);
   }
 
   // Persist permanent daily price archive (stored on orphan `archive` branch by deploy.yml)
