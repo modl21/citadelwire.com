@@ -628,8 +628,6 @@ body {
   position: fixed;
   top: 0;
   bottom: 0;
-  height: 100vh;
-  height: 100dvh;
   width: var(--rail-w);
   padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
   padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));

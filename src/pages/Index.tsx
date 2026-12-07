@@ -40,6 +40,7 @@ const LAST_SEEN_WIRE_KEY = 'citadel-wire:last-seen-wire-ts';
 const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'right' }) {
   const visible = useMediaQuery(CHART_SIDEBAR_QUERY);
   const [armed, setArmed] = useState(false);
+  const railRef = useRef<HTMLElement>(null);
   const Charts = side === 'left' ? BTCSidebarCharts : XAUTSidebarCharts;
 
   useEffect(() => {
@@ -48,11 +49,80 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
       setArmed(false);
       return;
     }
-    // Let the rotation animation finish before mounting charts and their
+    // Let the rotation/unfold animation finish before mounting charts and their
     // requests. Cached data means this does not refetch.
     const timer = setTimeout(() => setArmed(true), 150);
     return () => clearTimeout(timer);
   }, [visible]);
+
+  // iOS home-screen standalone PWAs (WKWebView) can keep a stale viewport height
+  // or fail to attach a native UIScrollView to a fixed rail when unfolding a
+  // foldable display directly into landscape without a portrait->landscape flip.
+  // Sync height to live visualViewport/innerHeight and force a layout-flushed
+  // scroll-layer rebind once the unfold transition settles.
+  useEffect(() => {
+    if (!visible) return;
+
+    const syncScrollLayer = (rebind: boolean) => {
+      const el = railRef.current;
+      if (!el) return;
+      const vvHeight = window.visualViewport?.height;
+      const innerHeight = window.innerHeight;
+      const liveHeight = Math.round(
+        vvHeight && vvHeight > 0
+          ? innerHeight > 0
+            ? Math.min(vvHeight, innerHeight)
+            : vvHeight
+          : innerHeight,
+      );
+      if (liveHeight > 0) {
+        el.style.height = `${liveHeight}px`;
+      }
+      if (rebind) {
+        const prevTop = el.scrollTop;
+        el.style.overflowY = 'hidden';
+        void el.offsetHeight;
+        el.style.overflowY = 'scroll';
+        if (prevTop > 0) el.scrollTop = prevTop;
+      }
+    };
+
+    let timerShort = 0;
+    let timerLong = 0;
+    const clearPendingTimers = () => {
+      window.clearTimeout(timerShort);
+      window.clearTimeout(timerLong);
+    };
+
+    const scheduleSettleSync = () => {
+      clearPendingTimers();
+      syncScrollLayer(false);
+      timerShort = window.setTimeout(() => syncScrollLayer(true), 180);
+      timerLong = window.setTimeout(() => syncScrollLayer(true), 450);
+    };
+
+    scheduleSettleSync();
+
+    const onViewportChange = () => scheduleSettleSync();
+    const onVisibility = () => {
+      if (!document.hidden) scheduleSettleSync();
+    };
+
+    window.addEventListener('resize', onViewportChange, { passive: true });
+    window.addEventListener('orientationchange', onViewportChange, { passive: true });
+    window.addEventListener('pageshow', onViewportChange, { passive: true });
+    window.visualViewport?.addEventListener('resize', onViewportChange, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearPendingTimers();
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('orientationchange', onViewportChange);
+      window.removeEventListener('pageshow', onViewportChange);
+      window.visualViewport?.removeEventListener('resize', onViewportChange);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [visible, armed]);
 
   if (!visible) return null;
 
@@ -69,6 +139,7 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
     <>
       <div aria-hidden="true" className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0" />
       <aside
+        ref={railRef}
         aria-label={side === 'left' ? 'Bitcoin and financial charts' : 'Gold, oil and mining charts'}
         className={`chart-rail-fixed ${side === 'left' ? 'chart-rail-left' : 'chart-rail-right'} scrollbar-none`}
       >
