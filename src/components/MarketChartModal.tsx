@@ -1,9 +1,13 @@
-import { memo, useEffect, useState } from 'react';
-import { Bitcoin, Droplets, ExternalLink, Landmark, TrendingDown, TrendingUp } from 'lucide-react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { Bitcoin, Droplets, ExternalLink, Landmark, Layers, TrendingDown, TrendingUp } from 'lucide-react';
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { MarketChartCanvas, formatChartTimestamp } from '@/components/MarketChartCanvas';
+import {
+  MarketChartCanvas,
+  formatChartTimestamp,
+  type CompareChartSeries,
+} from '@/components/MarketChartCanvas';
 import {
   CHART_SPANS,
   MARKETS,
@@ -21,6 +25,8 @@ import { useMediaQuery } from '@/hooks/useIsMobile';
 import { cn } from '@/lib/utils';
 
 export type ActiveChartKey = 'BTC' | 'XAUT' | 'BRENTOIL' | 'SP500' | 'US10Y';
+type DenominationUnit = 'USD' | 'BTC' | 'AU';
+type CompareAssetKey = 'BTC' | 'XAUT' | 'SP500' | 'BRENTOIL';
 
 interface MarketModalMeta {
   key: ActiveChartKey;
@@ -36,6 +42,7 @@ interface MarketModalMeta {
 }
 
 export const MARKET_MODAL_ORDER: ActiveChartKey[] = ['BTC', 'XAUT', 'BRENTOIL', 'SP500', 'US10Y'];
+const COMPARE_ASSET_ORDER: CompareAssetKey[] = ['BTC', 'XAUT', 'SP500', 'BRENTOIL'];
 
 export const MARKET_MODAL_CONFIGS: Record<ActiveChartKey, MarketModalMeta> = {
   BTC: {
@@ -112,6 +119,100 @@ function formatPctCompact(value: number): string {
   return `${sign}${value.toFixed(2)}%`;
 }
 
+function formatDenominatedValue(value: number, unit: DenominationUnit, isYield = false): string {
+  if (isYield) return formatYield(value);
+  if (unit === 'USD') return formatPricePrecise(value);
+  if (unit === 'BTC') {
+    if (Math.abs(value) < 0.01) {
+      return `${Math.round(value * 100_000_000).toLocaleString('en-US')} sats`;
+    }
+    if (Math.abs(value) < 1) {
+      return `${value.toFixed(4)} BTC`;
+    }
+    return `${value.toFixed(3)} BTC`;
+  }
+  // AU (troy ounces of gold)
+  if (Math.abs(value) >= 1) return `${value.toFixed(2)} oz Au`;
+  return `${value.toFixed(4)} oz Au`;
+}
+
+function formatDenominatedDelta(
+  delta: number,
+  unit: DenominationUnit,
+  referenceValue: number,
+  isYield = false,
+): string {
+  if (isYield) return formatYieldChange(delta);
+  const sign = delta >= 0 ? '+' : '';
+  if (unit === 'USD') return `${sign}${formatPricePrecise(delta)}`;
+  if (unit === 'BTC') {
+    if (Math.abs(referenceValue) < 0.01) {
+      return `${sign}${Math.round(delta * 100_000_000).toLocaleString('en-US')} sats`;
+    }
+    return `${sign}${delta.toFixed(4)} BTC`;
+  }
+  return `${sign}${Math.abs(referenceValue) >= 1 ? delta.toFixed(2) : delta.toFixed(4)} oz Au`;
+}
+
+/**
+ * Align a secondary series onto a reference series' timestamps using an O(N+M)
+ * nearest-timestamp pointer walk so ratios and multi-asset overlays match cleanly
+ * across 24/7 crypto vs TradFi trading-day schedules.
+ */
+function alignToTimestamps(reference: number[][], target: number[][]): number[][] {
+  if (reference.length < 2 || target.length < 2) return [];
+  const aligned: number[][] = [];
+  let j = 0;
+
+  for (let i = 0; i < reference.length; i++) {
+    const ts = reference[i][0];
+    while (j + 1 < target.length && Math.abs(target[j + 1][0] - ts) <= Math.abs(target[j][0] - ts)) {
+      j++;
+    }
+    aligned.push([ts, target[j][1]]);
+  }
+  return aligned;
+}
+
+function buildRatioSeries(numerator: number[][] | undefined, denominator: number[][] | undefined): number[][] | undefined {
+  if (!numerator || numerator.length < 2 || !denominator || denominator.length < 2) return undefined;
+  const alignedDen = alignToTimestamps(numerator, denominator);
+  const ratio: number[][] = [];
+  for (let i = 0; i < numerator.length; i++) {
+    const denVal = alignedDen[i]?.[1];
+    if (denVal && Number.isFinite(denVal) && denVal > 0) {
+      ratio.push([numerator[i][0], numerator[i][1] / denVal]);
+    }
+  }
+  return ratio.length >= 2 ? ratio : undefined;
+}
+
+function rebaseToPct(points: number[][]): number[][] {
+  if (points.length < 2) return [];
+  const base = points[0][1];
+  if (!Number.isFinite(base) || base === 0) return [];
+  return points.map(([ts, val]) => [ts, ((val - base) / base) * 100]);
+}
+
+function combineRatioPct(
+  numPct: number | null | undefined,
+  denPct: number | null | undefined,
+): number | null {
+  if (
+    numPct === null ||
+    numPct === undefined ||
+    denPct === null ||
+    denPct === undefined ||
+    !Number.isFinite(numPct) ||
+    !Number.isFinite(denPct)
+  ) {
+    return null;
+  }
+  const denFactor = 1 + denPct / 100;
+  if (denFactor <= 0) return null;
+  return ((1 + numPct / 100) / denFactor - 1) * 100;
+}
+
 function PctCell({ label, value }: { label: string; value: number | null | undefined }) {
   const valid = value !== null && value !== undefined && Number.isFinite(value);
   const isUp = valid && value >= 0;
@@ -178,13 +279,17 @@ const ModalStatsStrip = memo(function ModalStatsStrip({
   stats,
   currentPrice,
   isYield = false,
+  unit = 'USD',
   compact = false,
 }: {
   stats: CoinStats;
   currentPrice: number | null | undefined;
   isYield?: boolean;
+  unit?: DenominationUnit;
   compact?: boolean;
 }) {
+  const showUsdRange = unit === 'USD' && stats.low24h !== null && stats.high24h !== null;
+
   return (
     <div
       className={cn(
@@ -192,10 +297,10 @@ const ModalStatsStrip = memo(function ModalStatsStrip({
         compact ? 'py-2 space-y-1.5' : 'py-3 space-y-2.5',
       )}
     >
-      {stats.low24h !== null && stats.high24h !== null && (
+      {showUsdRange && (
         <RangePositionBar
-          low={stats.low24h}
-          high={stats.high24h}
+          low={stats.low24h!}
+          high={stats.high24h!}
           current={currentPrice}
           isYield={isYield}
           compact={compact}
@@ -210,7 +315,7 @@ const ModalStatsStrip = memo(function ModalStatsStrip({
         <PctCell label="5Y" value={stats.priceChangePct5y} />
       </div>
 
-      {stats.volume24h !== null && (
+      {unit === 'USD' && stats.volume24h !== null && (
         <div className="flex items-center justify-between text-[11px] pt-0.5">
           <span className="text-muted-foreground/60 font-medium">24h Volume</span>
           <span className="font-bold tabular-nums text-foreground/90">
@@ -232,6 +337,9 @@ interface MarketChartModalProps {
 export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartModalProps) {
   const [safeSpanIdx, setStoredSpanIdx] = useSharedChartSpan();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareKeys, setCompareKeys] = useState<CompareAssetKey[]>(COMPARE_ASSET_ORDER);
+  const [denomination, setDenomination] = useState<DenominationUnit>('USD');
   const isShortViewport = useMediaQuery(SHORT_VIEWPORT_QUERY);
 
   const open = activeKey !== null;
@@ -239,12 +347,113 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
   const span = CHART_SPANS[safeSpanIdx];
   const chartHeight = isShortViewport ? 132 : 210;
 
-  const { data: prices, isLoading } = useCoinChart(config.market, span.days, open);
-  const { data: stats } = useCoinStats(config.market, open);
+  // Ensure denomination stays valid when switching assets (no BTC/BTC, Au/Au, or Yield/BTC)
+  const effectiveUnit: DenominationUnit = useMemo(() => {
+    if (compareMode || config.isYield) return 'USD';
+    if (denomination === 'BTC' && config.key === 'BTC') return 'USD';
+    if (denomination === 'AU' && config.key === 'XAUT') return 'USD';
+    return denomination;
+  }, [compareMode, config.isYield, config.key, denomination]);
+
+  const { data: primaryPrices, isLoading: primaryLoading } = useCoinChart(
+    config.market,
+    span.days,
+    open && !compareMode,
+  );
+  const { data: primaryStats } = useCoinStats(config.market, open && !compareMode);
+
+  // Denominator series & stats (only enabled when actively denominating in BTC or Au)
+  const needBtcDenom = open && !compareMode && effectiveUnit === 'BTC';
+  const needAuDenom = open && !compareMode && effectiveUnit === 'AU';
+  const { data: denomBtcPrices, isLoading: denomBtcLoading } = useCoinChart(MARKETS.BTC, span.days, needBtcDenom);
+  const { data: denomAuPrices, isLoading: denomAuLoading } = useCoinChart(MARKETS.XAUT, span.days, needAuDenom);
+  const { data: denomBtcStats } = useCoinStats(MARKETS.BTC, needBtcDenom);
+  const { data: denomAuStats } = useCoinStats(MARKETS.XAUT, needAuDenom);
+
+  // Compare mode series (only enabled when Compare Mode is toggled on)
+  const { data: cmpBtc, isLoading: cmpBtcLoading } = useCoinChart(MARKETS.BTC, span.days, open && compareMode);
+  const { data: cmpGold, isLoading: cmpGoldLoading } = useCoinChart(MARKETS.XAUT, span.days, open && compareMode);
+  const { data: cmpSpx, isLoading: cmpSpxLoading } = useCoinChart(MARKETS.SP500, span.days, open && compareMode);
+  const { data: cmpOil, isLoading: cmpOilLoading } = useCoinChart(MARKETS.BRENTOIL, span.days, open && compareMode);
 
   useEffect(() => {
     setHoverIdx(null);
-  }, [activeKey, safeSpanIdx]);
+  }, [activeKey, safeSpanIdx, compareMode, effectiveUnit]);
+
+  // Reset compare mode when modal closes
+  useEffect(() => {
+    if (!open) {
+      setCompareMode(false);
+    }
+  }, [open]);
+
+  // Build single-asset prices (either USD or denominated in BTC / Au)
+  const singlePrices = useMemo(() => {
+    if (effectiveUnit === 'USD') return primaryPrices;
+    const denom = effectiveUnit === 'BTC' ? denomBtcPrices : denomAuPrices;
+    return buildRatioSeries(primaryPrices, denom);
+  }, [effectiveUnit, primaryPrices, denomBtcPrices, denomAuPrices]);
+
+  // Cross-denominated Key Stats using exact ratio return identity
+  const effectiveStats = useMemo<CoinStats | undefined>(() => {
+    if (!primaryStats) return undefined;
+    if (effectiveUnit === 'USD') return primaryStats;
+    const denStats = effectiveUnit === 'BTC' ? denomBtcStats : denomAuStats;
+    if (!denStats) return primaryStats;
+
+    return {
+      ...primaryStats,
+      priceChangePct24h: combineRatioPct(primaryStats.priceChangePct24h, denStats.priceChangePct24h),
+      priceChangePct7d: combineRatioPct(primaryStats.priceChangePct7d, denStats.priceChangePct7d),
+      priceChangePct30d: combineRatioPct(primaryStats.priceChangePct30d, denStats.priceChangePct30d),
+      priceChangePct1y: combineRatioPct(primaryStats.priceChangePct1y, denStats.priceChangePct1y),
+      priceChangePct5y: combineRatioPct(primaryStats.priceChangePct5y, denStats.priceChangePct5y),
+    };
+  }, [primaryStats, effectiveUnit, denomBtcStats, denomAuStats]);
+
+  // Build aligned, rebased-to-0% compare series
+  const { compareReference, compareSeriesList } = useMemo(() => {
+    if (!compareMode) {
+      return { compareReference: undefined, compareSeriesList: undefined };
+    }
+    const rawByAsset: Record<CompareAssetKey, number[][] | undefined> = {
+      BTC: cmpBtc,
+      XAUT: cmpGold,
+      SP500: cmpSpx,
+      BRENTOIL: cmpOil,
+    };
+
+    const available = compareKeys
+      .map((key) => ({ key, points: rawByAsset[key] }))
+      .filter((item): item is { key: CompareAssetKey; points: number[][] } => Boolean(item.points && item.points.length >= 2));
+
+    if (available.length === 0) {
+      return { compareReference: undefined, compareSeriesList: undefined };
+    }
+
+    // Use BTC (24/7 continuous) or longest active series as shared timeline reference
+    const reference =
+      available.find((a) => a.key === 'BTC')?.points ??
+      available.reduce((best, item) => (item.points.length > best.length ? item.points : best), available[0].points);
+
+    const seriesList: CompareChartSeries[] = available.map(({ key, points }) => {
+      const meta = MARKET_MODAL_CONFIGS[key];
+      const aligned = points === reference ? points : alignToTimestamps(reference, points);
+      return {
+        key,
+        label: meta.shortLabel,
+        color: meta.accentColor,
+        points: rebaseToPct(aligned),
+      };
+    });
+
+    return { compareReference: reference, compareSeriesList: seriesList };
+  }, [compareMode, compareKeys, cmpBtc, cmpGold, cmpSpx, cmpOil]);
+
+  const prices = compareMode ? compareReference : singlePrices;
+  const isLoading = compareMode
+    ? (cmpBtcLoading || cmpGoldLoading || cmpSpxLoading || cmpOilLoading) && !compareReference
+    : primaryLoading || (needBtcDenom && denomBtcLoading) || (needAuDenom && denomAuLoading);
 
   const hasSeries = Boolean(prices && prices.length >= 2);
   const effectiveIdx =
@@ -254,9 +463,31 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
         ? prices!.length - 1
         : null;
   const activePoint = hasSeries && effectiveIdx !== null ? prices![effectiveIdx] : null;
-  const activeChange = hasSeries ? getChange(prices!, effectiveIdx) : null;
+  const activeChange = !compareMode && hasSeries ? getChange(prices!, effectiveIdx) : null;
   const currentPriceForRange =
-    stats?.currentPrice ?? (hasSeries ? prices![prices!.length - 1][1] : null);
+    effectiveStats?.currentPrice ?? (hasSeries ? prices![prices!.length - 1][1] : null);
+
+  const singleValueFormatter = useMemo(() => {
+    if (effectiveUnit === 'USD') return undefined;
+    return (val: number) => formatDenominatedValue(val, effectiveUnit, false);
+  }, [effectiveUnit]);
+
+  const toggleCompareAsset = (key: CompareAssetKey) => {
+    setCompareKeys((current) => {
+      if (current.includes(key)) {
+        return current.length > 1 ? current.filter((k) => k !== key) : current;
+      }
+      return COMPARE_ASSET_ORDER.filter((k) => k === key || current.includes(k));
+    });
+  };
+
+  const unitLabel = config.isYield
+    ? 'Yield'
+    : effectiveUnit === 'USD'
+      ? 'USD'
+      : effectiveUnit === 'BTC'
+        ? 'in BTC'
+        : 'in Gold (oz)';
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onActiveKeyChange(null); }}>
@@ -268,13 +499,15 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
         )}
       >
         <VisuallyHidden>
-          <DialogTitle>{config.title} Price Chart</DialogTitle>
+          <DialogTitle>
+            {compareMode ? 'Cross-Asset Compare Chart' : `${config.title} Price Chart`}
+          </DialogTitle>
           <DialogDescription>
-            Interactive historical price chart and key market statistics for {config.title}.
+            Interactive historical chart, relative performance comparison, and key market statistics.
           </DialogDescription>
         </VisuallyHidden>
 
-        {/* 1-Tap Asset Switcher Bar */}
+        {/* 1-Tap Asset Switcher + Rebased Compare Toggle */}
         <div
           className={cn(
             'flex items-center gap-1 border-b border-border/40 bg-muted/20 px-3 pr-10 overflow-x-auto scrollbar-none',
@@ -283,145 +516,340 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
         >
           {MARKET_MODAL_ORDER.map((key) => {
             const item = MARKET_MODAL_CONFIGS[key];
-            const isSelected = key === config.key;
+            const isComparable = key !== 'US10Y';
+            const isSelected = compareMode
+              ? isComparable && compareKeys.includes(key as CompareAssetKey)
+              : key === config.key;
             return (
               <button
                 key={key}
                 type="button"
-                onClick={() => onActiveKeyChange(key)}
+                onClick={() => {
+                  if (compareMode) {
+                    if (isComparable) {
+                      toggleCompareAsset(key as CompareAssetKey);
+                    } else {
+                      setCompareMode(false);
+                      onActiveKeyChange(key);
+                    }
+                  } else {
+                    onActiveKeyChange(key);
+                  }
+                }}
                 className={cn(
-                  'shrink-0 rounded-full px-2.5 py-1 min-h-[28px] text-[11px] font-bold tracking-wide transition-colors touch-manipulation select-none',
+                  'shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 min-h-[28px] text-[11px] font-bold tracking-wide transition-colors touch-manipulation select-none',
                   isSelected
                     ? item.activeAccent
-                    : 'text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground',
+                    : 'text-muted-foreground/55 hover:bg-muted/50 hover:text-foreground',
                 )}
               >
-                {item.shortLabel}
+                {compareMode && isComparable && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: isSelected ? item.accentColor : 'currentColor',
+                      opacity: isSelected ? 1 : 0.35,
+                    }}
+                  />
+                )}
+                <span>{item.shortLabel}</span>
               </button>
             );
           })}
+
+          <div className="w-px h-4 bg-border/50 mx-0.5 shrink-0" />
+
+          <button
+            type="button"
+            aria-pressed={compareMode}
+            onClick={() => setCompareMode((prev) => !prev)}
+            className={cn(
+              'shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 min-h-[28px] text-[10.5px] font-bold tracking-wide transition-colors touch-manipulation select-none',
+              compareMode
+                ? 'border-emerald-500/45 bg-emerald-500/20 text-emerald-300'
+                : 'border-border/50 bg-background/50 text-muted-foreground/70 hover:text-foreground hover:bg-muted/40',
+            )}
+          >
+            <Layers className="h-3 w-3 shrink-0" />
+            <span>Compare</span>
+          </button>
         </div>
 
-        {/* Asset Header + Live Scrub Readout + Span Selector */}
+        {/* Asset Header + Denomination Toggle + Live Scrub Readout + Span Selector */}
         <div
           className={cn(
             'px-4 border-b border-border/40',
             isShortViewport ? 'py-2' : 'pt-3.5 pb-3',
           )}
         >
-          <div
-            className={cn(
-              'flex gap-2',
-              isShortViewport ? 'items-center justify-between flex-wrap' : 'items-start justify-between',
-            )}
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                {config.icon}
-                <span className="text-sm font-bold text-foreground">{config.title}</span>
-                <span className="text-[10px] font-medium text-muted-foreground/50 uppercase">
-                  {config.isYield ? 'Yield' : 'USD'}
-                </span>
+          {compareMode ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Layers className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <span className="text-sm font-bold text-foreground truncate">
+                    Relative Performance
+                  </span>
+                  <span className="text-[10px] font-medium text-muted-foreground/50 uppercase">
+                    Rebased 0%
+                  </span>
+                </div>
+
+                {isShortViewport && (
+                  <div
+                    role="tablist"
+                    aria-label="Chart timeframe"
+                    onPointerDown={(e) => {
+                      if (e.pointerType === 'touch') e.stopPropagation();
+                    }}
+                    className="flex items-center gap-1 shrink-0"
+                  >
+                    {CHART_SPANS.map((s, i) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        role="tab"
+                        aria-selected={i === safeSpanIdx}
+                        onClick={() => setStoredSpanIdx(i)}
+                        className={cn(
+                          'rounded-md px-2 py-1 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                          i === safeSpanIdx
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                        )}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {activePoint ? (
-                <div className="mt-0.5 h-7 flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
-                  <span className="text-lg sm:text-xl font-black tracking-tight tabular-nums text-foreground shrink-0">
-                    {config.isYield ? formatYield(activePoint[1]) : formatPricePrecise(activePoint[1])}
-                  </span>
-                  {activeChange && (
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-bold tabular-nums min-w-0 truncate',
-                        activeChange.isUp ? 'text-emerald-400' : 'text-red-400',
-                      )}
-                    >
-                      {activeChange.isUp ? (
-                        <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                      ) : (
-                        <TrendingDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                      )}
-                      <span>
-                        {config.isYield
-                          ? formatYieldChange(activeChange.change)
-                          : `${activeChange.isUp ? '+' : ''}${formatPricePrecise(activeChange.change)}`}
+              {/* Live multi-asset % legend readout */}
+              {compareSeriesList && compareSeriesList.length > 0 && effectiveIdx !== null ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[24px]">
+                  {compareSeriesList.map((series) => {
+                    const pt = series.points[Math.min(effectiveIdx, series.points.length - 1)];
+                    const val = pt?.[1] ?? 0;
+                    const isUp = val >= 0;
+                    return (
+                      <span
+                        key={series.key}
+                        className="inline-flex items-center gap-1 text-xs font-bold tabular-nums"
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: series.color }}
+                        />
+                        <span className="text-foreground/85">{series.label}</span>
+                        <span className={isUp ? 'text-emerald-400' : 'text-red-400'}>
+                          {formatPctCompact(val)}
+                        </span>
                       </span>
-                      <span className="opacity-75">
-                        ({activeChange.isUp ? '+' : ''}{activeChange.pct.toFixed(2)}%)
-                      </span>
-                    </span>
-                  )}
+                    );
+                  })}
                 </div>
               ) : (
-                <Skeleton className="mt-0.5 h-7 w-36" />
+                <Skeleton className="h-6 w-56" />
               )}
 
-              <p className="mt-0.5 text-[10px] font-medium text-muted-foreground/60 tabular-nums h-3.5">
+              <p className="text-[10px] font-medium text-muted-foreground/60 tabular-nums h-3.5">
                 {hoverIdx !== null && activePoint
                   ? formatChartTimestamp(activePoint[0], span.days, false)
-                  : `${span.label} · drag or hover chart to inspect`}
+                  : `${span.label} · tap assets above to toggle · drag chart to compare`}
               </p>
-            </div>
 
-            {/* Time Span Tabs — inline in short landscape viewports so modal fits above Safari chrome */}
-            {isShortViewport && (
-              <div
-                role="tablist"
-                aria-label="Chart timeframe"
-                onPointerDown={(e) => {
-                  if (e.pointerType === 'touch') e.stopPropagation();
-                }}
-                className="flex items-center gap-1 shrink-0"
-              >
-                {CHART_SPANS.map((s, i) => (
-                  <button
-                    key={s.label}
-                    type="button"
-                    role="tab"
-                    aria-selected={i === safeSpanIdx}
-                    onClick={() => setStoredSpanIdx(i)}
-                    className={cn(
-                      'rounded-md px-2.5 py-1.5 min-h-[32px] text-[11px] font-bold transition-colors touch-manipulation select-none',
-                      i === safeSpanIdx
-                        ? config.activeAccent
-                        : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
-                    )}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Time Span Tabs (portrait mobile & desktop) */}
-          {!isShortViewport && (
-            <div
-              role="tablist"
-              aria-label="Chart timeframe"
-              onPointerDown={(e) => {
-                if (e.pointerType === 'touch') e.stopPropagation();
-              }}
-              className="mt-2.5 flex items-center gap-1"
-            >
-              {CHART_SPANS.map((s, i) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  role="tab"
-                  aria-selected={i === safeSpanIdx}
-                  onClick={() => setStoredSpanIdx(i)}
-                  className={cn(
-                    'rounded-md px-2.5 py-1.5 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
-                    i === safeSpanIdx
-                      ? config.activeAccent
-                      : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
-                  )}
+              {!isShortViewport && (
+                <div
+                  role="tablist"
+                  aria-label="Chart timeframe"
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'touch') e.stopPropagation();
+                  }}
+                  className="pt-1 flex items-center gap-1"
                 >
-                  {s.label}
-                </button>
-              ))}
+                  {CHART_SPANS.map((s, i) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      role="tab"
+                      aria-selected={i === safeSpanIdx}
+                      onClick={() => setStoredSpanIdx(i)}
+                      className={cn(
+                        'rounded-md px-2.5 py-1.5 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                        i === safeSpanIdx
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                      )}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              <div
+                className={cn(
+                  'flex gap-2',
+                  isShortViewport ? 'items-center justify-between flex-wrap' : 'items-start justify-between',
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {config.icon}
+                      <span className="text-sm font-bold text-foreground truncate">{config.title}</span>
+                      <span className="text-[10px] font-medium text-muted-foreground/50 uppercase shrink-0">
+                        {unitLabel}
+                      </span>
+                    </div>
+
+                    {/* USD / BTC / Au Denomination Segmented Control */}
+                    {!config.isYield && (
+                      <div
+                        role="group"
+                        aria-label="Price denomination"
+                        className="inline-flex items-center rounded-lg border border-border/50 bg-muted/25 p-0.5 shrink-0"
+                      >
+                        {(['USD', 'BTC', 'AU'] as const).map((unit) => {
+                          const disabled =
+                            (unit === 'BTC' && config.key === 'BTC') ||
+                            (unit === 'AU' && config.key === 'XAUT');
+                          const selected = effectiveUnit === unit;
+                          const label = unit === 'AU' ? 'Au' : unit;
+                          return (
+                            <button
+                              key={unit}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={selected}
+                              onClick={() => setDenomination(unit)}
+                              className={cn(
+                                'rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors touch-manipulation select-none',
+                                disabled
+                                  ? 'text-muted-foreground/25 cursor-not-allowed'
+                                  : selected
+                                    ? unit === 'BTC'
+                                      ? 'bg-amber-500/25 text-amber-400'
+                                      : unit === 'AU'
+                                        ? 'bg-yellow-500/25 text-yellow-400'
+                                        : 'bg-foreground/15 text-foreground'
+                                    : 'text-muted-foreground/60 hover:text-foreground',
+                              )}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {activePoint ? (
+                    <div className="mt-0.5 h-7 flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
+                      <span className="text-lg sm:text-xl font-black tracking-tight tabular-nums text-foreground shrink-0">
+                        {formatDenominatedValue(activePoint[1], effectiveUnit, config.isYield)}
+                      </span>
+                      {activeChange && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-bold tabular-nums min-w-0 truncate',
+                            activeChange.isUp ? 'text-emerald-400' : 'text-red-400',
+                          )}
+                        >
+                          {activeChange.isUp ? (
+                            <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                          ) : (
+                            <TrendingDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {formatDenominatedDelta(
+                              activeChange.change,
+                              effectiveUnit,
+                              activePoint[1],
+                              config.isYield,
+                            )}
+                          </span>
+                          <span className="opacity-75">
+                            ({activeChange.isUp ? '+' : ''}{activeChange.pct.toFixed(2)}%)
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <Skeleton className="mt-0.5 h-7 w-36" />
+                  )}
+
+                  <p className="mt-0.5 text-[10px] font-medium text-muted-foreground/60 tabular-nums h-3.5">
+                    {hoverIdx !== null && activePoint
+                      ? formatChartTimestamp(activePoint[0], span.days, false)
+                      : `${span.label} · drag or hover chart to inspect`}
+                  </p>
+                </div>
+
+                {/* Time Span Tabs — inline in short landscape viewports so modal fits above Safari chrome */}
+                {isShortViewport && (
+                  <div
+                    role="tablist"
+                    aria-label="Chart timeframe"
+                    onPointerDown={(e) => {
+                      if (e.pointerType === 'touch') e.stopPropagation();
+                    }}
+                    className="flex items-center gap-1 shrink-0"
+                  >
+                    {CHART_SPANS.map((s, i) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        role="tab"
+                        aria-selected={i === safeSpanIdx}
+                        onClick={() => setStoredSpanIdx(i)}
+                        className={cn(
+                          'rounded-md px-2.5 py-1.5 min-h-[32px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                          i === safeSpanIdx
+                            ? config.activeAccent
+                            : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                        )}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Time Span Tabs (portrait mobile & desktop) */}
+              {!isShortViewport && (
+                <div
+                  role="tablist"
+                  aria-label="Chart timeframe"
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'touch') e.stopPropagation();
+                  }}
+                  className="mt-2.5 flex items-center gap-1"
+                >
+                  {CHART_SPANS.map((s, i) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      role="tab"
+                      aria-selected={i === safeSpanIdx}
+                      onClick={() => setStoredSpanIdx(i)}
+                      className={cn(
+                        'rounded-md px-2.5 py-1.5 min-h-[30px] text-[11px] font-bold transition-colors touch-manipulation select-none',
+                        i === safeSpanIdx
+                          ? config.activeAccent
+                          : 'text-muted-foreground/55 active:bg-muted/60 hover:bg-muted/40 hover:text-foreground',
+                      )}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -441,6 +869,8 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               accentColor={config.accentColor}
               spanDays={span.days}
               isYield={config.isYield}
+              valueFormatter={singleValueFormatter}
+              compareSeries={compareMode ? compareSeriesList : undefined}
               expanded
               enabled={open}
               onHoverIndexChange={setHoverIdx}
@@ -448,12 +878,13 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
           )}
         </div>
 
-        {/* Key Stats Strip (Full Mobile & Desktop Parity) */}
-        {stats && (
+        {/* Key Stats Strip (Single-Asset Mode — supports USD, BTC, and Au denominations) */}
+        {!compareMode && effectiveStats && (
           <ModalStatsStrip
-            stats={stats}
+            stats={effectiveStats}
             currentPrice={currentPriceForRange}
             isYield={config.isYield}
+            unit={effectiveUnit}
             compact={isShortViewport}
           />
         )}
@@ -465,7 +896,13 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
             isShortViewport ? 'py-1.5' : 'py-2',
           )}
         >
-          <span>Historical 1Y–5Y series via Citadel Wire archive</span>
+          <span>
+            {compareMode
+              ? 'Normalized from 0% · Hyperliquid + Citadel Wire archive'
+              : effectiveUnit === 'USD'
+                ? 'Historical 1Y–5Y series via Citadel Wire archive'
+                : `Ratio priced ${unitLabel} · Hyperliquid + archive`}
+          </span>
           <a
             href={config.sourceUrl}
             target="_blank"

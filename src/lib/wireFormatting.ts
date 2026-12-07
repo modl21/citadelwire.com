@@ -249,3 +249,64 @@ export function getWirePreviewHeadline(content: string): string {
   }
   return 'CITADEL WIRE';
 }
+
+/**
+ * Extract top-level scannable headlines for compact Terminal/Tape density view.
+ * Returns all top-level story headlines in multi-story wires (Main, Morning, Daily,
+ * Weekly, Forward), or the lead headline for single-story wires (Editor, Code).
+ */
+export function extractWireHeadlines(content: string, isSingleHeadline = false): string[] {
+  const { bodyContent } = extractWireMetaHeader(content);
+  const lines = bodyContent.split('\n');
+
+  const cleanLine = (raw: string) =>
+    raw
+      .replace(/^\d+[.)]\s*/, '')
+      .replace(/^[-•–]\s+/, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  if (isSingleHeadline) {
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) continue;
+      if (getSectionHeadingText(trimmed, i, lines)) continue;
+      if (/^https?:\/\/\S+$/i.test(trimmed)) continue;
+      const cleaned = cleanLine(trimmed);
+      if (cleaned) return [cleaned];
+    }
+    return [getWirePreviewHeadline(content)];
+  }
+
+  const headlines: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    // Skip nested sub-bullets (`-- ...`) and standalone section headings
+    if (/^--\s*/.test(trimmed)) continue;
+    if (getSectionHeadingText(trimmed, i, lines)) continue;
+    if (/^sources:?$/i.test(trimmed)) break;
+    if (/^https?:\/\/\S+$/i.test(trimmed)) continue;
+
+    // Top-level bullet or numbered item
+    if (/^(?:[-•–]\s+|\d+[.)]\s+)/.test(trimmed)) {
+      const stripped = cleanLine(trimmed);
+      if (!stripped || /^https?:\/\/\S+$/i.test(stripped)) continue;
+      const labeled = parseLabeledBullet(stripped);
+      if (labeled) {
+        const snippet =
+          labeled.body.length > 96
+            ? `${labeled.body.slice(0, 93).replace(/\s+\S*$/, '').trim()}…`
+            : labeled.body;
+        headlines.push(`${labeled.label}: ${snippet}`);
+      } else {
+        headlines.push(stripped);
+      }
+      if (headlines.length >= 5) break;
+    }
+  }
+
+  if (headlines.length > 0) return headlines;
+  return [getWirePreviewHeadline(content)];
+}

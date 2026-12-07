@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { useInView } from 'react-intersection-observer';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
-import { PostCard } from '@/components/PostCard';
+import { PostCard, type FeedDensity } from '@/components/PostCard';
 import { PodcastLineup } from '@/components/PodcastLineup';
 import { TickerBar } from '@/components/TickerBar';
 import { getPostType, useCitadelFeed, CITADEL_FEED_LIMIT, CITADEL_PUBKEY, type PostType } from '@/hooks/useCitadelFeed';
@@ -13,7 +13,7 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
 import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { WireSchedule } from '@/components/WireSchedule';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useTheme } from '@/hooks/useTheme';
 import { useIsMobile, useMediaQuery } from '@/hooks/useIsMobile';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useSavedWires } from '@/hooks/useSavedWires';
 import { fetchArchiveIndex, fetchArchiveSearchIndex, type ArchiveSearchEntry } from '@/lib/archiveClient';
 
@@ -500,6 +501,7 @@ const Index = () => {
     return getStoredVisiblePostTypes();
   });
   const [savedOnly, setSavedOnly] = useState<boolean>(() => searchParams.get('saved') === '1');
+  const [feedDensity, setFeedDensity] = useLocalStorage<FeedDensity>('citadel-wire:feed-density', 'full');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const isMobile = useIsMobile();
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
@@ -1034,6 +1036,22 @@ const Index = () => {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
+                        onClick={() => setFeedDensity((mode) => (mode === 'tape' ? 'full' : 'tape'))}
+                        aria-pressed={feedDensity === 'tape'}
+                        aria-label={feedDensity === 'tape' ? 'Switch to full editorial cards' : 'Switch to headline-only terminal tape'}
+                        title={feedDensity === 'tape' ? 'Terminal Tape view (click for full cards)' : 'Switch to headline-only Terminal Tape'}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] sm:text-[11px] font-semibold leading-none transition-colors touch-manipulation ${
+                          feedDensity === 'tape'
+                            ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                            : 'border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <List className="h-3 w-3" />
+                        <span className="hidden xs:inline sm:inline">Tape</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setFilterMenuOpen(true)}
                         aria-label={`Wire filters (${filterBadgeLabel})`}
                         aria-expanded={filterMenuOpen}
@@ -1165,6 +1183,7 @@ const Index = () => {
                         isSaved={savedIds.has(post.id)}
                         onToggleSaved={toggleSaved}
                         isSelected={index === selectedIndex}
+                        density={feedDensity}
                       />
                     </Fragment>
                   ))}

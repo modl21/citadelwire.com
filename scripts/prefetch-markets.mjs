@@ -334,12 +334,23 @@ export async function prefetchMarkets(publicDir, archiveDir) {
   const btcPerpCtx = getPerpContext('BTC', '');
   const goldPerpCtx = getPerpContext('xyz:GOLD', 'xyz');
 
+  const btcPrice = parseNumber(btcPerpCtx?.midPx ?? btcPerpCtx?.markPx ?? btcPerpCtx?.oraclePx);
+  const goldPrice = parseNumber(goldPerpCtx?.midPx ?? goldPerpCtx?.markPx ?? goldPerpCtx?.oraclePx);
+  const sp500Price = parseNumber(sp500Ctx?.midPx ?? sp500Ctx?.markPx ?? sp500Ctx?.oraclePx);
+  const brentOilPrice = parseNumber(brentCtx?.midPx ?? brentCtx?.markPx ?? brentCtx?.oraclePx);
+  const us10yPrice = parseNumber(us10yCtx?.midPx ?? us10yCtx?.markPx ?? us10yCtx?.oraclePx);
+
   const ticker = {
-    btcPrice: parseNumber(btcPerpCtx?.midPx ?? btcPerpCtx?.markPx ?? btcPerpCtx?.oraclePx),
-    goldPrice: parseNumber(goldPerpCtx?.midPx ?? goldPerpCtx?.markPx ?? goldPerpCtx?.oraclePx),
-    sp500Price: parseNumber(sp500Ctx?.midPx ?? sp500Ctx?.markPx ?? sp500Ctx?.oraclePx),
-    brentOilPrice: parseNumber(brentCtx?.midPx ?? brentCtx?.markPx ?? brentCtx?.oraclePx),
-    us10yPrice: parseNumber(us10yCtx?.midPx ?? us10yCtx?.markPx ?? us10yCtx?.oraclePx),
+    btcPrice,
+    goldPrice,
+    sp500Price,
+    brentOilPrice,
+    us10yPrice,
+    btcChange24hPct: pctChange(btcPrice, parseNumber(btcPerpCtx?.prevDayPx)),
+    goldChange24hPct: pctChange(goldPrice, parseNumber(goldPerpCtx?.prevDayPx)),
+    sp500Change24hPct: pctChange(sp500Price, parseNumber(sp500Ctx?.prevDayPx)),
+    brentOilChange24hPct: pctChange(brentOilPrice, parseNumber(brentCtx?.prevDayPx)),
+    us10yChange24hPct: pctChange(us10yPrice, parseNumber(us10yCtx?.prevDayPx)),
     blockHeight: mempoolData.blockHeight,
   };
 

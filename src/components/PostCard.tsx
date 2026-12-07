@@ -3,16 +3,18 @@ import { type NostrEvent } from '@nostrify/nostrify';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow, format } from 'date-fns';
-import { ArrowUpRight, Bookmark, Check, ImageDown, Link2, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ChevronDown, ImageDown, Link2, Loader2 } from 'lucide-react';
 import { NoteContent } from '@/components/NoteContent';
 import { useToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 import { CITADEL_FEED_RELAYS, getPostType, type PostType } from '@/hooks/useCitadelFeed';
 import { encodePostPath, getPostIdPrefix, getPostUtcSlug } from '@/lib/nostrPost';
 import { downloadPostScreenshot } from '@/lib/postScreenshot';
-import { estimateReadMinutes, extractWireMetaHeader } from '@/lib/wireFormatting';
+import { estimateReadMinutes, extractWireHeadlines, extractWireMetaHeader } from '@/lib/wireFormatting';
 
 const SITE_URL = 'https://citadelwire.com';
+
+export type FeedDensity = 'full' | 'tape';
 
 interface PostCardProps {
   event: NostrEvent;
@@ -26,6 +28,8 @@ interface PostCardProps {
   onToggleSaved?: (eventId: string) => void;
   /** Whether this card is currently focused via j/k keyboard navigation. */
   isSelected?: boolean;
+  /** Display density: full editorial cards or compact Bloomberg-style headline tape. */
+  density?: FeedDensity;
 }
 
 // One clock for the whole feed. Only the small relative-time labels update;
@@ -108,6 +112,10 @@ function getPostTypeLabel(postType: PostType): string {
   return postType === 'standard' ? 'MAIN WIRE' : postType.replace('-', ' ').toUpperCase();
 }
 
+function getPostTypeShortLabel(postType: PostType): string {
+  return postType === 'standard' ? 'MAIN' : postType.replace('-wire', '').toUpperCase();
+}
+
 export const PostCard = memo(function PostCard({
   event,
   isFirst,
@@ -116,14 +124,17 @@ export const PostCard = memo(function PostCard({
   isSaved = false,
   onToggleSaved,
   isSelected = false,
+  density = 'full',
 }: PostCardProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [shareState, setShareState] = useState<'idle' | 'generating' | 'done'>('idle');
   const [linkCopied, setLinkCopied] = useState(false);
+  const [tapeExpanded, setTapeExpanded] = useState(false);
 
   const absolute = format(new Date(event.created_at * 1000), 'MMM d, yyyy · h:mm a');
+  const shortTime = format(new Date(event.created_at * 1000), 'HH:mm');
   const postPath = encodePostPath(event);
   const canonicalUrl = `${SITE_URL}${postPath}`;
   const postType = providedPostType ?? getPostType(event);
@@ -133,6 +144,13 @@ export const PostCard = memo(function PostCard({
 
   const metaHeader = useMemo(() => extractWireMetaHeader(event.content), [event.content]);
   const readMinutes = useMemo(() => estimateReadMinutes(event.content), [event.content]);
+  const tapeHeadlines = useMemo(
+    () =>
+      density === 'tape'
+        ? extractWireHeadlines(event.content, postType === 'editor-wire' || postType === 'code-wire')
+        : [],
+    [density, event.content, postType],
+  );
 
   const handleCopyLink = async (copyEvent: React.MouseEvent<HTMLButtonElement>) => {
     copyEvent.preventDefault();
@@ -180,6 +198,176 @@ export const PostCard = memo(function PostCard({
     queryClient.setQueryData(['nostr', 'event', event.id, event.pubkey, relayListKey], event);
     navigate(postPath, { state: { event, fromFeed: true } });
   };
+
+  if (density === 'tape') {
+    return (
+      <article
+        data-wire-id={event.id}
+        tabIndex={0}
+        onClick={(clickEvent) => {
+          if (isInteractiveElement(clickEvent.target)) return;
+          setTapeExpanded((prev) => !prev);
+        }}
+        onKeyDown={(keyboardEvent) => {
+          if (keyboardEvent.key === ' ') {
+            keyboardEvent.preventDefault();
+            setTapeExpanded((prev) => !prev);
+          } else if (keyboardEvent.key === 'Enter') {
+            keyboardEvent.preventDefault();
+            if (tapeExpanded) openPost();
+            else setTapeExpanded(true);
+          }
+        }}
+        className={cn(
+          'group relative block cursor-pointer px-4 sm:px-6 py-2.5 transition-colors duration-150 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40',
+          !isFirst && 'wire-post-deferred border-t border-border/40',
+          cardAccentClassName,
+          tapeExpanded && 'bg-muted/20',
+          isSelected && 'ring-1 ring-inset ring-amber-400/50 bg-amber-500/[0.04]',
+        )}
+        aria-expanded={tapeExpanded}
+      >
+        {/* Compact Terminal Tape Header */}
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              title={absolute}
+              className="font-mono text-[10px] font-semibold tabular-nums text-muted-foreground/60 shrink-0"
+            >
+              {shortTime}
+            </span>
+            <span
+              className={cn(
+                'inline-flex shrink-0 items-center rounded border px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider leading-tight',
+                badgeClassName,
+              )}
+            >
+              {getPostTypeShortLabel(postType)}
+            </span>
+            <RelativeTimestamp timestamp={event.created_at} title={absolute} />
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {onToggleSaved && (
+              <button
+                type="button"
+                onClick={handleBookmark}
+                aria-pressed={isSaved}
+                aria-label={isSaved ? 'Remove bookmark' : 'Save wire for later'}
+                title={isSaved ? 'Saved — click to remove' : 'Save wire for later'}
+                className={cn(
+                  'inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors',
+                  isSaved
+                    ? 'text-amber-400 bg-amber-500/15'
+                    : 'text-muted-foreground/50 hover:text-foreground hover:bg-muted/40',
+                )}
+              >
+                <Bookmark className={cn('h-3 w-3', isSaved && 'fill-current')} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openPost();
+              }}
+              aria-label="Open full wire post"
+              title="Open full post"
+              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground/60 hover:text-amber-400 hover:bg-muted/40 transition-colors"
+            >
+              <span className="hidden sm:inline">Open</span>
+              <ArrowUpRight className="h-3 w-3" />
+            </button>
+            <ChevronDown
+              className={cn(
+                'h-3.5 w-3.5 text-muted-foreground/50 transition-transform duration-150',
+                tapeExpanded && 'rotate-180 text-amber-400',
+              )}
+            />
+          </div>
+        </div>
+
+        {/* Collapsed: Bloomberg TOP-style dense headline stack */}
+        {!tapeExpanded ? (
+          <ul className="space-y-1">
+            {tapeHeadlines.map((headline, idx) => (
+              <li
+                key={idx}
+                className="flex items-baseline gap-1.5 text-[12.5px] sm:text-[13px] font-semibold text-foreground/95 leading-snug"
+              >
+                {tapeHeadlines.length > 1 && (
+                  <span className="text-amber-500/60 text-[10px] shrink-0 select-none">▪</span>
+                )}
+                <span className="min-w-0 break-words">{headline}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          /* Expanded inline view: full market snapshot + bullets + quick actions */
+          <div className="mt-2 pt-2 border-t border-border/30">
+            {metaHeader.marketTicks.length > 0 && (
+              <div
+                aria-label="Market snapshot at publication"
+                className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/40 bg-muted/20 px-2.5 py-1 text-[11px] tabular-nums"
+              >
+                {metaHeader.marketTicks.map((tick, idx) => (
+                  <span key={`${tick.label}-${idx}`} className="inline-flex items-baseline gap-1">
+                    {tick.label && (
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground/60">
+                        {tick.label}
+                      </span>
+                    )}
+                    <span className="font-semibold text-foreground/90">{tick.value}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <NoteContent
+              event={event}
+              contentOverride={metaHeader.hasExtractedHeader ? metaHeader.bodyContent : undefined}
+              className="feed-card-content text-[14px] sm:text-[14.5px] text-foreground/95 leading-[1.64] tracking-[-0.01em]"
+              titleClassName={postTypeClassName ? `font-black tracking-tight ${postTypeClassName}` : undefined}
+              editorWire={postType === 'editor-wire'}
+              highlightQuery={highlightQuery}
+              showMoreInfo
+            />
+
+            <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground/50">
+              <span className="tabular-nums">
+                {absolute}{readMinutes > 1 ? ` · ${readMinutes} min read` : ''}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => void handleCopyLink(e)}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/50 bg-muted/20 px-2 py-0.5 text-[10.5px] font-semibold text-muted-foreground/80 hover:text-foreground transition-colors"
+                >
+                  {linkCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Link2 className="h-3 w-3" />}
+                  <span>{linkCopied ? 'Copied' : 'Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => void handleShare(e)}
+                  disabled={shareState === 'generating'}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/50 bg-muted/20 px-2 py-0.5 text-[10.5px] font-semibold text-muted-foreground/80 hover:text-foreground transition-colors"
+                >
+                  {shareState === 'generating' ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : shareState === 'done' ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <ImageDown className="h-3 w-3" />
+                  )}
+                  <span>{shareState === 'done' ? 'Saved' : 'Card'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  }
 
   return (
     <article

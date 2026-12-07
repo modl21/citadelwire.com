@@ -10,6 +10,11 @@ export interface MarketData {
   sp500Price: number | null;
   brentOilPrice: number | null;
   us10yPrice: number | null;
+  btcChange24hPct?: number | null;
+  goldChange24hPct?: number | null;
+  sp500Change24hPct?: number | null;
+  brentOilChange24hPct?: number | null;
+  us10yChange24hPct?: number | null;
   blockHeight: number | null;
 }
 
@@ -21,6 +26,7 @@ interface HyperliquidPerpAssetContext {
   midPx?: string | null;
   markPx?: string;
   oraclePx?: string;
+  prevDayPx?: string;
 }
 
 interface HyperliquidPerpMeta {
@@ -59,7 +65,22 @@ function findPerpContext(
   return index >= 0 ? contexts[index] : undefined;
 }
 
-async function fetchHyperliquidPrices(): Promise<Pick<MarketData, 'btcPrice' | 'goldPrice' | 'sp500Price' | 'brentOilPrice' | 'us10yPrice'>> {
+function extractPriceAndChange(context: HyperliquidPerpAssetContext | undefined): {
+  price: number | null;
+  change24hPct: number | null;
+} {
+  const price = parsePrice(context?.midPx ?? context?.markPx ?? context?.oraclePx);
+  const prevDay = parsePrice(context?.prevDayPx);
+  const change24hPct =
+    price !== null && prevDay !== null && prevDay > 0
+      ? ((price - prevDay) / prevDay) * 100
+      : null;
+  return { price, change24hPct };
+}
+
+type HyperliquidPricesPayload = Omit<MarketData, 'blockHeight'>;
+
+async function fetchHyperliquidPrices(): Promise<HyperliquidPricesPayload> {
   try {
     // Quote the exact same Hyperliquid perp markets used by charts & Key Stats
     // (BTC, xyz:GOLD, xyz:SP500, xyz:BRENTOIL, para:10Y) so ticker and charts stay 1:1 aligned.
@@ -78,21 +99,37 @@ async function fetchHyperliquidPrices(): Promise<Pick<MarketData, 'btcPrice' | '
       ),
     ]);
 
-    const btcContext = findPerpContext(mainPerpData, 'BTC');
-    const goldContext = findPerpContext(xyzPerpData, 'xyz:GOLD');
-    const sp500Context = findPerpContext(xyzPerpData, 'xyz:SP500');
-    const brentOilContext = findPerpContext(xyzPerpData, 'xyz:BRENTOIL');
-    const us10yContext = findPerpContext(paraPerpData, 'para:10Y');
+    const btc = extractPriceAndChange(findPerpContext(mainPerpData, 'BTC'));
+    const gold = extractPriceAndChange(findPerpContext(xyzPerpData, 'xyz:GOLD'));
+    const sp500 = extractPriceAndChange(findPerpContext(xyzPerpData, 'xyz:SP500'));
+    const brent = extractPriceAndChange(findPerpContext(xyzPerpData, 'xyz:BRENTOIL'));
+    const us10y = extractPriceAndChange(findPerpContext(paraPerpData, 'para:10Y'));
 
     return {
-      btcPrice: parsePrice(btcContext?.midPx ?? btcContext?.markPx ?? btcContext?.oraclePx),
-      goldPrice: parsePrice(goldContext?.midPx ?? goldContext?.markPx ?? goldContext?.oraclePx),
-      sp500Price: parsePrice(sp500Context?.midPx ?? sp500Context?.markPx ?? sp500Context?.oraclePx),
-      brentOilPrice: parsePrice(brentOilContext?.midPx ?? brentOilContext?.markPx ?? brentOilContext?.oraclePx),
-      us10yPrice: parsePrice(us10yContext?.midPx ?? us10yContext?.markPx ?? us10yContext?.oraclePx),
+      btcPrice: btc.price,
+      goldPrice: gold.price,
+      sp500Price: sp500.price,
+      brentOilPrice: brent.price,
+      us10yPrice: us10y.price,
+      btcChange24hPct: btc.change24hPct,
+      goldChange24hPct: gold.change24hPct,
+      sp500Change24hPct: sp500.change24hPct,
+      brentOilChange24hPct: brent.change24hPct,
+      us10yChange24hPct: us10y.change24hPct,
     };
   } catch {
-    return { btcPrice: null, goldPrice: null, sp500Price: null, brentOilPrice: null, us10yPrice: null };
+    return {
+      btcPrice: null,
+      goldPrice: null,
+      sp500Price: null,
+      brentOilPrice: null,
+      us10yPrice: null,
+      btcChange24hPct: null,
+      goldChange24hPct: null,
+      sp500Change24hPct: null,
+      brentOilChange24hPct: null,
+      us10yChange24hPct: null,
+    };
   }
 }
 
@@ -125,19 +162,25 @@ export function useMarketData(live = true) {
         });
       }
 
-      const [{ btcPrice, goldPrice, sp500Price, brentOilPrice, us10yPrice }, blockHeight, snapshot] = await Promise.all([
+      const [prices, blockHeight, snapshot] = await Promise.all([
         fetchHyperliquidPrices(),
         fetchBlockHeight(),
         snapshotPromise,
       ]);
 
       const fallback = snapshot?.ticker;
+      const fallbackStats = snapshot?.stats;
       return {
-        btcPrice: btcPrice ?? fallback?.btcPrice ?? null,
-        goldPrice: goldPrice ?? fallback?.goldPrice ?? null,
-        sp500Price: sp500Price ?? fallback?.sp500Price ?? null,
-        brentOilPrice: brentOilPrice ?? fallback?.brentOilPrice ?? null,
-        us10yPrice: us10yPrice ?? fallback?.us10yPrice ?? null,
+        btcPrice: prices.btcPrice ?? fallback?.btcPrice ?? null,
+        goldPrice: prices.goldPrice ?? fallback?.goldPrice ?? null,
+        sp500Price: prices.sp500Price ?? fallback?.sp500Price ?? null,
+        brentOilPrice: prices.brentOilPrice ?? fallback?.brentOilPrice ?? null,
+        us10yPrice: prices.us10yPrice ?? fallback?.us10yPrice ?? null,
+        btcChange24hPct: prices.btcChange24hPct ?? fallback?.btcChange24hPct ?? fallbackStats?.BTC?.priceChangePct24h ?? null,
+        goldChange24hPct: prices.goldChange24hPct ?? fallback?.goldChange24hPct ?? fallbackStats?.XAUT?.priceChangePct24h ?? null,
+        sp500Change24hPct: prices.sp500Change24hPct ?? fallback?.sp500Change24hPct ?? fallbackStats?.SP500?.priceChangePct24h ?? null,
+        brentOilChange24hPct: prices.brentOilChange24hPct ?? fallback?.brentOilChange24hPct ?? fallbackStats?.BRENTOIL?.priceChangePct24h ?? null,
+        us10yChange24hPct: prices.us10yChange24hPct ?? fallback?.us10yChange24hPct ?? fallbackStats?.US10Y?.priceChangePct24h ?? null,
         blockHeight: blockHeight ?? fallback?.blockHeight ?? null,
       };
     },

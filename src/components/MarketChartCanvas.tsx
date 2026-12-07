@@ -1,6 +1,14 @@
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { formatYield, getChange } from '@/lib/chartUtils';
 
+export interface CompareChartSeries {
+  key: string;
+  label: string;
+  color: string;
+  /** Pre-aligned [timestampMs, pctChangeFromStart] series matching `prices` length. */
+  points: number[][];
+}
+
 export interface MarketChartCanvasProps {
   prices: number[][];
   accentColor: string;
@@ -11,6 +19,10 @@ export interface MarketChartCanvasProps {
   height?: number;
   isYield?: boolean;
   isHashrate?: boolean;
+  /** Optional custom value formatter (e.g. BTC / sats / oz Au denominations). */
+  valueFormatter?: (value: number) => string;
+  /** Optional multi-asset rebased % overlay series (0% baseline). */
+  compareSeries?: CompareChartSeries[];
   onHoverIndexChange?: (idx: number | null) => void;
 }
 
@@ -49,6 +61,13 @@ function formatPointValue(value: number, isYield: boolean, isHashrate: boolean):
   return `$${value.toLocaleString('en-US', { maximumFractionDigits: value < 200 ? 2 : 0 })}`;
 }
 
+function formatComparePctAxis(value: number): string {
+  const sign = value > 0 ? '+' : '';
+  if (Math.abs(value) >= 100) return `${sign}${Math.round(value)}%`;
+  if (Math.abs(value) >= 10) return `${sign}${value.toFixed(0)}%`;
+  return `${sign}${value.toFixed(1)}%`;
+}
+
 export const MarketChartCanvas = memo(function MarketChartCanvas({
   prices,
   accentColor,
@@ -58,6 +77,8 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
   height,
   isYield = false,
   isHashrate = false,
+  valueFormatter,
+  compareSeries,
   onHoverIndexChange,
 }: MarketChartCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -98,6 +119,145 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
     canvas.style.height = `${drawHeight}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const padLeft = expanded ? 6 : 2;
+    const padRight = expanded ? 8 : 6;
+    const padTop = expanded ? 22 : 15;
+    const padBottom = expanded ? 26 : 19;
+    const chartW = Math.max(10, width - padLeft - padRight);
+    const chartH = Math.max(10, drawHeight - padTop - padBottom);
+
+    const computedStyle = getComputedStyle(document.documentElement);
+    const mutedFg = computedStyle.getPropertyValue('--muted-foreground').trim();
+    const borderCss = computedStyle.getPropertyValue('--border').trim();
+    const labelColor = mutedFg ? `hsl(${mutedFg} / 0.65)` : 'rgba(150,150,150,0.65)';
+    const gridColor = borderCss ? `hsl(${borderCss} / 0.35)` : 'rgba(150,150,150,0.16)';
+    const baselineColor = mutedFg ? `hsl(${mutedFg} / 0.45)` : 'rgba(150,150,150,0.45)';
+    const hoverIdx = hoverIdxRef.current;
+
+    const xFor = (i: number) => padLeft + (i / (prices.length - 1)) * chartW;
+
+    // ── Rebased Multi-Asset Compare Mode (0% baseline) ────────
+    if (compareSeries && compareSeries.length > 0) {
+      let minVal = 0;
+      let maxVal = 0;
+      for (const series of compareSeries) {
+        for (let i = 0; i < series.points.length; i++) {
+          const v = series.points[i][1];
+          if (v < minVal) minVal = v;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      if (maxVal === minVal) {
+        maxVal += 1;
+        minVal -= 1;
+      }
+      const range = maxVal - minVal;
+      const yFor = (val: number) => padTop + (1 - (val - minVal) / range) * chartH;
+
+      // Faint horizontal guide lines
+      ctx.save();
+      ctx.strokeStyle = gridColor;
+      ctx.lineWidth = 1;
+      for (const frac of [0.25, 0.5, 0.75]) {
+        const gy = Math.round(padTop + frac * chartH) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, gy);
+        ctx.lineTo(padLeft + chartW, gy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Dashed 0% baseline
+      const zeroY = yFor(0);
+      ctx.save();
+      ctx.strokeStyle = baselineColor;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, zeroY);
+      ctx.lineTo(padLeft + chartW, zeroY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Y-axis % bounds & 0% label
+      ctx.font = '600 9px Inter Variable, Inter, system-ui, sans-serif';
+      ctx.fillStyle = labelColor;
+      ctx.textAlign = 'left';
+      ctx.fillText(formatComparePctAxis(maxVal), padLeft + 2, 12);
+      ctx.fillText(formatComparePctAxis(minVal), padLeft + 2, padTop + chartH + 11);
+      ctx.textAlign = 'right';
+      ctx.fillText('0%', width - padRight, Math.max(12, Math.min(padTop + chartH - 3, zeroY - 3)));
+
+      // Draw each asset's rebased curve
+      for (const series of compareSeries) {
+        if (series.points.length < 2) continue;
+        ctx.beginPath();
+        for (let i = 0; i < series.points.length; i++) {
+          const x = xFor(i);
+          const y = yFor(series.points[i][1]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = series.color;
+        ctx.lineWidth = 1.9;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      // X-axis ticks
+      const tickCount = width >= 380 ? 5 : 4;
+      ctx.font = '500 9.5px Inter Variable, Inter, system-ui, sans-serif';
+      ctx.fillStyle = labelColor;
+      for (let t = 0; t < tickCount; t++) {
+        const idx = Math.round((t / (tickCount - 1)) * (prices.length - 1));
+        const tx = xFor(idx);
+        const label = t === tickCount - 1 ? 'Now' : formatAxisTick(prices[idx][0], spanDays);
+        ctx.textAlign = t === 0 ? 'left' : t === tickCount - 1 ? 'right' : 'center';
+        ctx.fillText(label, tx, drawHeight - 4);
+      }
+
+      // Scrub crosshair + multi-series dots OR live endpoint dots
+      const activeIdx =
+        hoverIdx !== null && hoverIdx >= 0 && hoverIdx < prices.length
+          ? hoverIdx
+          : prices.length - 1;
+
+      if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < prices.length) {
+        const hx = xFor(hoverIdx);
+        ctx.save();
+        ctx.strokeStyle = mutedFg ? `hsl(${mutedFg} / 0.45)` : 'rgba(180,180,180,0.45)';
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hx, padTop);
+        ctx.lineTo(hx, padTop + chartH);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const series of compareSeries) {
+        const pt = series.points[Math.min(activeIdx, series.points.length - 1)];
+        if (!pt) continue;
+        const px = xFor(Math.min(activeIdx, series.points.length - 1));
+        const py = yFor(pt[1]);
+
+        ctx.beginPath();
+        ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = `${series.color}33`;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
+        ctx.fillStyle = series.color;
+        ctx.fill();
+      }
+      return;
+    }
+
+    // ── Single-Asset Chart Mode ───────────────────────────────
+    const fmt = (val: number) =>
+      valueFormatter ? valueFormatter(val) : formatPointValue(val, isYield, isHashrate);
+
     const values = prices.map((p) => p[1]);
     let minVal = Infinity;
     let maxVal = -Infinity;
@@ -115,27 +275,10 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
     }
 
     const range = maxVal - minVal || 1;
-    const hoverIdx = hoverIdxRef.current;
     const activeEndIdx = hoverIdx !== null && hoverIdx >= 0 && hoverIdx < prices.length ? hoverIdx : prices.length - 1;
     const { isUp } = getChange(prices, activeEndIdx);
     const lineColor = isUp ? '#22c55e' : '#ef4444';
-
-    const padLeft = expanded ? 6 : 2;
-    const padRight = expanded ? 8 : 6;
-    const padTop = expanded ? 22 : 15;
-    const padBottom = expanded ? 26 : 19;
-    const chartW = Math.max(10, width - padLeft - padRight);
-    const chartH = Math.max(10, drawHeight - padTop - padBottom);
-
-    const xFor = (i: number) => padLeft + (i / (values.length - 1)) * chartW;
     const yFor = (val: number) => padTop + (1 - (val - minVal) / range) * chartH;
-
-    const computedStyle = getComputedStyle(document.documentElement);
-    const mutedFg = computedStyle.getPropertyValue('--muted-foreground').trim();
-    const borderCss = computedStyle.getPropertyValue('--border').trim();
-    const labelColor = mutedFg ? `hsl(${mutedFg} / 0.65)` : 'rgba(150,150,150,0.65)';
-    const gridColor = borderCss ? `hsl(${borderCss} / 0.35)` : 'rgba(150,150,150,0.16)';
-    const baselineColor = mutedFg ? `hsl(${mutedFg} / 0.35)` : 'rgba(150,150,150,0.35)';
 
     // Faint horizontal guide lines in expanded mode
     if (expanded) {
@@ -214,7 +357,7 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
         ctx.fillStyle = '#22c55e';
         ctx.fill();
 
-        const highText = `H ${formatPointValue(maxVal, isYield, isHashrate)}`;
+        const highText = `H ${fmt(maxVal)}`;
         ctx.font = '600 9.5px Inter Variable, Inter, system-ui, sans-serif';
         const highW = ctx.measureText(highText).width;
         const highX = Math.max(padLeft, Math.min(width - padRight - highW, hx - highW / 2));
@@ -228,7 +371,7 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
         ctx.fillStyle = '#ef4444';
         ctx.fill();
 
-        const lowText = `L ${formatPointValue(minVal, isYield, isHashrate)}`;
+        const lowText = `L ${fmt(minVal)}`;
         const lowW = ctx.measureText(lowText).width;
         const lowX = Math.max(padLeft, Math.min(width - padRight - lowW, lx - lowW / 2));
         ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
@@ -299,12 +442,12 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
         ctx.fillStyle = accentColor;
         ctx.font = 'bold 10px Inter Variable, Inter, system-ui, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(formatPointValue(val, isYield, isHashrate), width - padRight, padTop - 4);
+        ctx.fillText(fmt(val), width - padRight, padTop - 4);
 
         ctx.fillStyle = labelColor;
         ctx.font = '9px Inter Variable, Inter, system-ui, sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText(formatPointValue(minVal, isYield, isHashrate), padLeft + 2, padTop + chartH + 12);
+        ctx.fillText(fmt(minVal), padLeft + 2, padTop + chartH + 12);
       }
     } else {
       // Live glowing endpoint dot on latest point
@@ -325,16 +468,16 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
         ctx.fillStyle = labelColor;
         ctx.font = '9px Inter Variable, Inter, system-ui, sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText(formatPointValue(maxVal, isYield, isHashrate), padLeft + 2, padTop - 4);
-        ctx.fillText(formatPointValue(minVal, isYield, isHashrate), padLeft + 2, padTop + chartH + 12);
+        ctx.fillText(fmt(maxVal), padLeft + 2, padTop - 4);
+        ctx.fillText(fmt(minVal), padLeft + 2, padTop + chartH + 12);
 
         ctx.fillStyle = accentColor;
         ctx.font = 'bold 10px Inter Variable, Inter, system-ui, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(formatPointValue(values[values.length - 1], isYield, isHashrate), width - padRight, padTop - 4);
+        ctx.fillText(fmt(values[values.length - 1]), width - padRight, padTop - 4);
       }
     }
-  }, [prices, accentColor, spanDays, expanded, height, isYield, isHashrate]);
+  }, [prices, accentColor, spanDays, expanded, height, isYield, isHashrate, valueFormatter, compareSeries]);
 
   const updateIndexFromClientX = useCallback(
     (clientX: number) => {
