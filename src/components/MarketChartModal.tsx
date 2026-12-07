@@ -11,6 +11,7 @@ import {
 import {
   CHART_SPANS,
   MARKETS,
+  MARKET_CATALOG,
   formatPricePrecise,
   formatYield,
   formatYieldChange,
@@ -20,11 +21,12 @@ import {
   useSharedChartSpan,
   type CoinStats,
   type HyperliquidMarketConfig,
+  type MarketCatalogKey,
 } from '@/lib/chartUtils';
 import { useMediaQuery } from '@/hooks/useIsMobile';
 import { cn } from '@/lib/utils';
 
-export type ActiveChartKey = 'BTC' | 'XAUT' | 'BRENTOIL' | 'SP500' | 'US10Y';
+export type ActiveChartKey = Exclude<MarketCatalogKey, 'HASHRATE'>;
 type DenominationUnit = 'USD' | 'BTC' | 'AU';
 type CompareAssetKey = 'BTC' | 'XAUT' | 'SP500' | 'BRENTOIL';
 
@@ -44,7 +46,7 @@ interface MarketModalMeta {
 export const MARKET_MODAL_ORDER: ActiveChartKey[] = ['BTC', 'XAUT', 'BRENTOIL', 'SP500', 'US10Y'];
 const COMPARE_ASSET_ORDER: CompareAssetKey[] = ['BTC', 'XAUT', 'SP500', 'BRENTOIL'];
 
-export const MARKET_MODAL_CONFIGS: Record<ActiveChartKey, MarketModalMeta> = {
+export const MARKET_MODAL_CONFIGS: Record<string, MarketModalMeta> = {
   BTC: {
     key: 'BTC',
     shortLabel: 'BTC',
@@ -102,6 +104,31 @@ export const MARKET_MODAL_CONFIGS: Record<ActiveChartKey, MarketModalMeta> = {
     isYield: true,
   },
 };
+
+function getMarketModalMeta(key: ActiveChartKey): MarketModalMeta {
+  const builtin = MARKET_MODAL_CONFIGS[key];
+  if (builtin) return builtin;
+  const catalog = MARKET_CATALOG[key];
+  return {
+    key,
+    shortLabel: catalog.shortLabel,
+    market: catalog.market ?? MARKETS.BTC,
+    title: catalog.title,
+    icon: (
+      <span
+        className="inline-flex h-4 min-w-4 items-center justify-center rounded px-1 text-[9px] font-black leading-none"
+        style={{ backgroundColor: `${catalog.accentColor}28`, color: catalog.accentColor }}
+      >
+        {catalog.shortLabel}
+      </span>
+    ),
+    accentColor: catalog.accentColor,
+    activeAccent: catalog.activeAccent,
+    sourceLabel: catalog.sourceLabel,
+    sourceUrl: catalog.sourceUrl,
+    isYield: catalog.isYield,
+  };
+}
 
 function formatCompactUsd(value: number): string {
   if (value >= 1_000_000_000_000) return `$${(value / 1_000_000_000_000).toFixed(2)}T`;
@@ -343,7 +370,11 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
   const isShortViewport = useMediaQuery(SHORT_VIEWPORT_QUERY);
 
   const open = activeKey !== null;
-  const config = activeKey ? MARKET_MODAL_CONFIGS[activeKey] : MARKET_MODAL_CONFIGS.BTC;
+  const config = getMarketModalMeta(activeKey ?? 'BTC');
+  const switcherOrder: ActiveChartKey[] = useMemo(() => {
+    if (!activeKey || MARKET_MODAL_ORDER.includes(activeKey)) return MARKET_MODAL_ORDER;
+    return [activeKey, ...MARKET_MODAL_ORDER];
+  }, [activeKey]);
   const span = CHART_SPANS[safeSpanIdx];
   const chartHeight = isShortViewport ? 132 : 210;
 
@@ -514,9 +545,9 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
             isShortViewport ? 'py-1.5' : 'py-2',
           )}
         >
-          {MARKET_MODAL_ORDER.map((key) => {
-            const item = MARKET_MODAL_CONFIGS[key];
-            const isComparable = key !== 'US10Y';
+          {switcherOrder.map((key) => {
+            const item = getMarketModalMeta(key);
+            const isComparable = COMPARE_ASSET_ORDER.includes(key as CompareAssetKey);
             const isSelected = compareMode
               ? isComparable && compareKeys.includes(key as CompareAssetKey)
               : key === config.key;

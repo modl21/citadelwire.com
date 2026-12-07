@@ -38,8 +38,9 @@ function formatTickerPct(value: number | null | undefined): string | null {
   return `${sign}${Math.abs(value) >= 10 ? value.toFixed(1) : value.toFixed(2)}%`;
 }
 
+type TickerAssetKey = 'BTC' | 'XAUT' | 'BRENTOIL' | 'SP500' | 'US10Y';
 type FlashDirection = 'up' | 'down' | null;
-type TickerFlashMap = Partial<Record<ActiveChartKey, FlashDirection>>;
+type TickerFlashMap = Partial<Record<TickerAssetKey, FlashDirection>>;
 
 function TickerPctSub({ value }: { value: number | null | undefined }) {
   const formatted = formatTickerPct(value);
@@ -69,7 +70,7 @@ export function TickerBar({ live = true }: TickerBarProps) {
   const queryClient = useQueryClient();
   const [activeChart, setActiveChart] = useState<ActiveChartKey | null>(null);
   const lastSeenHeightRef = useRef<number | null>(data?.blockHeight ?? null);
-  const prevPricesRef = useRef<Partial<Record<ActiveChartKey, number | null>>>({});
+  const prevPricesRef = useRef<Partial<Record<TickerAssetKey, number | null>>>({});
   const [flashes, setFlashes] = useState<TickerFlashMap>({});
 
   if (data?.blockHeight && data.blockHeight > (lastSeenHeightRef.current ?? 0)) {
@@ -79,7 +80,7 @@ export function TickerBar({ live = true }: TickerBarProps) {
   // Trigger a subtle 400ms emerald/red tick flash whenever a live poll moves a ticker price
   useEffect(() => {
     if (!data) return;
-    const currentPrices: Record<ActiveChartKey, number | null> = {
+    const currentPrices: Record<TickerAssetKey, number | null> = {
       BTC: data.btcPrice,
       XAUT: data.goldPrice,
       BRENTOIL: data.brentOilPrice,
@@ -90,7 +91,7 @@ export function TickerBar({ live = true }: TickerBarProps) {
     const nextFlashes: TickerFlashMap = {};
     let hasAnyFlash = false;
 
-    for (const key of Object.keys(currentPrices) as ActiveChartKey[]) {
+    for (const key of Object.keys(currentPrices) as TickerAssetKey[]) {
       const nextVal = currentPrices[key];
       const prevVal = prevPricesRef.current[key];
       if (
@@ -159,7 +160,7 @@ export function TickerBar({ live = true }: TickerBarProps) {
     };
   }, [live, queryClient]);
 
-  const flashClass = (key: ActiveChartKey) => {
+  const flashClass = (key: TickerAssetKey) => {
     const dir = flashes[key];
     if (dir === 'up') return 'bg-emerald-500/20 text-emerald-300';
     if (dir === 'down') return 'bg-red-500/20 text-red-300';

@@ -300,7 +300,7 @@ const PodcastShowPlayer = memo(function PodcastShowPlayer({
 
 export const PodcastLineup = memo(function PodcastLineup() {
   const [expanded, setExpanded] = useState(false);
-  const [collapsed, setCollapsed] = useLocalStorage<boolean>('citadel-wire:section-collapsed:podcasts', false);
+  const [collapsed, setCollapsed] = useLocalStorage<boolean>('citadel-wire:section-collapsed:podcasts', true);
   const [deferredReady, setDeferredReady] = useState(false);
   const [visibleIds, setVisibleIds] = useState<Set<string>>(() => new Set(PODCASTS.map(({ id }) => id)));
   const staticSnapshot = useStaticPodcastsSnapshot(!collapsed);

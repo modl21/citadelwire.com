@@ -1,5 +1,5 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
 import { format } from 'date-fns';
 import { useInView } from 'react-intersection-observer';
@@ -8,12 +8,18 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { PostCard, type FeedDensity } from '@/components/PostCard';
 import { PodcastLineup } from '@/components/PodcastLineup';
 import { TickerBar } from '@/components/TickerBar';
+import { MarketChartModal, type ActiveChartKey } from '@/components/MarketChartModal';
+import {
+  TerminalCommandBar,
+  buildTerminalCommands,
+  matchTerminalCommands,
+} from '@/components/TerminalCommandBar';
 import { getPostType, useCitadelFeed, CITADEL_FEED_LIMIT, CITADEL_PUBKEY, type PostType } from '@/hooks/useCitadelFeed';
 import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
 import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, Clock, Globe, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, ChevronDown, Clock, CornerDownLeft, Globe, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
 import { WireSchedule } from '@/components/WireSchedule';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
@@ -24,6 +30,7 @@ import { useIsMobile, useMediaQuery } from '@/hooks/useIsMobile';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useSavedWires } from '@/hooks/useSavedWires';
 import { fetchArchiveIndex, fetchArchiveSearchIndex, type ArchiveSearchEntry } from '@/lib/archiveClient';
+import { useChartSlots, useSharedChartSpan } from '@/lib/chartUtils';
 
 const BTCSidebarCharts = lazy(() =>
   import('@/components/SidebarCharts').then((module) => ({ default: module.BTCSidebarCharts })),
@@ -500,9 +507,16 @@ const Index = () => {
     }
     return getStoredVisiblePostTypes();
   });
+  const navigate = useNavigate();
+  const { theme, setTheme } = useTheme();
+  const [, setSharedSpanIdx] = useSharedChartSpan();
+  const { resetSlots } = useChartSlots();
   const [savedOnly, setSavedOnly] = useState<boolean>(() => searchParams.get('saved') === '1');
   const [feedDensity, setFeedDensity] = useLocalStorage<FeedDensity>('citadel-wire:feed-density', 'full');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [commandBarOpen, setCommandBarOpen] = useState(false);
+  const [commandChartKey, setCommandChartKey] = useState<ActiveChartKey | null>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
   const isMobile = useIsMobile();
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [renderedCount, setRenderedCount] = useState(INITIAL_RENDER_COUNT);
@@ -709,9 +723,14 @@ const Index = () => {
     return idx > 0 ? idx : -1;
   }, [previousVisitNewestTs, renderedEntries, savedOnly, normalizedSearchQuery]);
 
-  // Keyboard shortcuts: '/' focuses search, 'j'/'k' step through wires, 'Enter' opens focused wire, 'Escape' clears
+  // Keyboard shortcuts: '⌘K'/'Ctrl+K' opens Bloomberg Command Bar, '/' focuses search, 'j'/'k' step through wires, 'Enter' opens focused wire, 'Escape' clears
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandBarOpen((open) => !open);
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       const isTyping = Boolean(
@@ -800,6 +819,42 @@ const Index = () => {
   }, []);
 
   const hasCustomFilter = savedOnly || !isAllPostTypesActive(visiblePostTypes);
+
+  const terminalCommands = useMemo(
+    () =>
+      buildTerminalCommands({
+        onOpenMarket: (key) => setCommandChartKey(key),
+        onSelectSpanIdx: (idx) => setSharedSpanIdx(idx),
+        onSoloPostType: soloPostType,
+        onResetFilters: resetFilters,
+        onToggleSavedOnly: () => setSavedOnly((v) => !v),
+        onSetDensity: (density) => setFeedDensity(density),
+        onToggleTheme: () => setTheme(theme === 'light' ? 'dark' : 'light'),
+        onResetChartSlots: resetSlots,
+        onApplyFeedSearch: (q) => setSearchQuery(q),
+        onOpenArchiveWire: (slug) => navigate(`/posts/${slug}`),
+        currentDensity: feedDensity,
+        savedOnly,
+        isLightMode: theme === 'light',
+      }),
+    [
+      setSharedSpanIdx,
+      soloPostType,
+      resetFilters,
+      setFeedDensity,
+      setTheme,
+      theme,
+      resetSlots,
+      navigate,
+      feedDensity,
+      savedOnly,
+    ],
+  );
+
+  const inlineCommands = useMemo(
+    () => matchTerminalCommands(terminalCommands, searchQuery, true).slice(0, 4),
+    [terminalCommands, searchQuery],
+  );
 
   const filterBadgeLabel = useMemo(() => {
     if (savedOnly) return 'Saved';
@@ -998,7 +1053,7 @@ const Index = () => {
 
               return (
                 <div className="px-4 sm:px-6 py-2.5 border-b border-border/30">
-                  {/* Unified single-row Search + Filters + Saved bar on mobile and desktop */}
+                  {/* Unified single-row Search / Command Bar + Tape + Filters + Saved */}
                   <div className="flex items-center gap-2">
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
@@ -1006,11 +1061,27 @@ const Index = () => {
                         ref={searchInputRef}
                         type="search"
                         value={searchQuery}
-                        onFocus={warmArchiveSearchIndex}
+                        onFocus={() => {
+                          setSearchFocused(true);
+                          warmArchiveSearchIndex();
+                        }}
+                        onBlur={() => setSearchFocused(false)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && inlineCommands.length > 0) {
+                            event.preventDefault();
+                            inlineCommands[0].run();
+                            setSearchQuery('');
+                            searchInputRef.current?.blur();
+                          }
+                        }}
                         onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder={`Search ${indexedCountLabel} wires`}
-                        aria-label={`Search ${indexedCountLabel} wires across full archive`}
-                        title={`Searches all ${indexedCountLabel} wires (press /)`}
+                        placeholder={
+                          isMobile
+                            ? `Search ${indexedCountLabel} wires or BTC, 5Y, tape…`
+                            : `Search ${indexedCountLabel} wires or command (BTC, NVDA, 5Y, tape, editor…)`
+                        }
+                        aria-label={`Search ${indexedCountLabel} wires or enter a terminal command`}
+                        title={`Search all ${indexedCountLabel} wires or type a command like BTC, 5Y, tape, editor (press / or ⌘K)`}
                         className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-foreground/90 outline-none ring-0 placeholder:text-muted-foreground/45 focus:outline-none focus:ring-0"
                       />
                       {normalizedSearchQuery && (
@@ -1034,6 +1105,17 @@ const Index = () => {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setCommandBarOpen(true)}
+                        aria-label="Open command bar (⌘K)"
+                        title="Open Bloomberg Command Bar (⌘K / Ctrl+K)"
+                        className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 px-2 py-1 font-mono text-[10px] font-bold leading-none text-muted-foreground hover:border-amber-400/50 hover:text-foreground transition-colors"
+                      >
+                        <Terminal className="h-2.5 w-2.5 text-amber-400/80" />
+                        <span>⌘K</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setFeedDensity((mode) => (mode === 'tape' ? 'full' : 'tape'))}
@@ -1079,6 +1161,59 @@ const Index = () => {
                       </button>
                     </div>
                   </div>
+
+                  {/* Inline Bloomberg command chips when search text matches a command */}
+                  {inlineCommands.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {inlineCommands.map((cmd, idx) => (
+                        <button
+                          key={cmd.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            cmd.run();
+                            setSearchQuery('');
+                            searchInputRef.current?.blur();
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition-colors touch-manipulation ${
+                            idx === 0
+                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                              : 'border-border/50 bg-muted/25 text-foreground/85 hover:bg-muted/50'
+                          }`}
+                        >
+                          <CornerDownLeft className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                          <span>{cmd.label}</span>
+                          <span className="rounded bg-background/50 px-1 py-0.5 font-mono text-[9px] text-muted-foreground">
+                            {cmd.badge}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Contextual command help hint when search bar is focused & empty */}
+                  {searchFocused && !searchQuery && (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground/55">
+                      <span>
+                        Commands:{' '}
+                        <span className="font-mono text-foreground/70">BTC</span> ·{' '}
+                        <span className="font-mono text-foreground/70">NVDA</span> ·{' '}
+                        <span className="font-mono text-foreground/70">5Y</span> ·{' '}
+                        <span className="font-mono text-foreground/70">tape</span> ·{' '}
+                        <span className="font-mono text-foreground/70">editor</span> ·{' '}
+                        <span className="font-mono text-foreground/70">saved</span> — press{' '}
+                        <span className="font-mono text-foreground/70">↵</span> to run
+                      </span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setCommandBarOpen(true)}
+                        className="font-mono text-[9.5px] text-amber-400/80 hover:text-amber-300 transition-colors"
+                      >
+                        ⌘K full palette
+                      </button>
+                    </div>
+                  )}
 
                   {/* Mobile: Bottom Sheet · Desktop/Tablet/Landscape: Centered Dialog (never clipped on short screens) */}
                   {isMobile ? (
@@ -1306,6 +1441,22 @@ const Index = () => {
 
       {/* Floating mini podcast player when an episode is playing */}
       <StickyAudioBar />
+
+      {/* ⌘K Bloomberg Command Bar & Command-triggered Chart Modal */}
+      <TerminalCommandBar
+        open={commandBarOpen}
+        onOpenChange={setCommandBarOpen}
+        commands={terminalCommands}
+        archiveIndex={archiveSearchIndex}
+        onWarmArchive={warmArchiveSearchIndex}
+        onApplyFeedSearch={(q) => setSearchQuery(q)}
+        onOpenArchiveWire={(slug) => navigate(`/posts/${slug}`)}
+        indexedCountLabel={indexedCountLabel}
+      />
+      <MarketChartModal
+        activeKey={commandChartKey}
+        onActiveKeyChange={setCommandChartKey}
+      />
     </div>
   );
 };

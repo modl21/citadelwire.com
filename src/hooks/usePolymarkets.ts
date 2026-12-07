@@ -346,13 +346,14 @@ async function fetchPolymarkets(): Promise<ParsedMarket[]> {
   return await fetchFromGammaAPI(true);
 }
 
-export function usePolymarkets() {
+export function usePolymarkets(enabled = true) {
   return useQuery<ParsedMarket[]>({
     queryKey: ['polymarkets'],
+    enabled,
     queryFn: fetchPolymarkets,
     staleTime: 5 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000,
+    refetchInterval: enabled ? 5 * 60 * 1000 : false,
     retry: 1,
     refetchOnMount: false,
   });

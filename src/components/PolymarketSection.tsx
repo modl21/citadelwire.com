@@ -68,13 +68,13 @@ function MarketSkeleton() {
 }
 
 export const PolymarketSection = memo(function PolymarketSection() {
-  const { data: markets, isLoading, isError } = usePolymarkets();
   const [expanded, setExpanded] = useState(false);
-  const [collapsed, setCollapsed] = useLocalStorage<boolean>('citadel-wire:section-collapsed:markets', false);
+  const [collapsed, setCollapsed] = useLocalStorage<boolean>('citadel-wire:section-collapsed:markets', true);
+  const { data: markets, isLoading, isError } = usePolymarkets(!collapsed);
   const isMobile = useIsMobile();
 
-  if (isError) return null;
-  if (!isLoading && (!markets || markets.length === 0)) return null;
+  if (!collapsed && isError) return null;
+  if (!collapsed && !isLoading && (!markets || markets.length === 0)) return null;
 
   const previewCount = isMobile ? 1 : 2;
   const hasMore = !isLoading && markets && markets.length > previewCount;
