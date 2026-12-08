@@ -4,238 +4,79 @@ import { ArrowUpRight, CalendarClock, ChevronDown, Clock, Globe } from 'lucide-r
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { getPostType } from '@/hooks/useCitadelFeed';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import {
+  formatDurationMinutes,
+  formatMarketCap,
+  getSessionStatus,
+  MARKET_SESSIONS,
+  pad2,
+  sortSessionsByActivity,
+  summarizeMarketCaps,
+  type SessionPhase,
+} from '@/lib/marketSessions';
 import { encodePostPath } from '@/lib/nostrPost';
 import { extractWireMetaHeader } from '@/lib/wireFormatting';
 import { cn } from '@/lib/utils';
 
-// ── Global Market Sessions (DST-aware via Intl.DateTimeFormat) ───────────────
+// ── Phase Visual Styles (accessible in both light & dark themes) ─────────────
 
-interface SessionDef {
-  id: 'SYD' | 'TKY' | 'SEL' | 'SHA' | 'HKG' | 'TPE' | 'IND' | 'DXB' | 'JNB' | 'FRA' | 'LON' | 'SAO' | 'NYC';
-  shortLabel: string;
-  city: string;
-  exchange: string;
-  timeZone: string;
-  openMinute: number;  // minutes from local midnight
-  closeMinute: number; // minutes from local midnight
-  /** Relative size rank (1 = largest global market cap) for bar prioritization. */
-  sizeRank: number;
+interface PhaseStyle {
+  dotClass: string;
+  barTextClass: string;
+  badgeClass: string;
+  progressClass: string;
 }
 
-// Ordered East -> West around the globe for the full popover view.
-const MARKET_SESSIONS: SessionDef[] = [
-  {
-    id: 'SYD',
-    shortLabel: 'SYD',
-    city: 'Sydney',
-    exchange: 'ASX',
-    timeZone: 'Australia/Sydney',
-    openMinute: 10 * 60,       // 10:00 AEST/AEDT
-    closeMinute: 16 * 60,      // 16:00 AEST/AEDT
-    sizeRank: 10,
+const PHASE_STYLES: Record<SessionPhase, PhaseStyle> = {
+  open: {
+    dotClass: 'bg-emerald-500 dark:bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.7)]',
+    barTextClass: 'text-foreground/95',
+    badgeClass: 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/15 border-emerald-500/25',
+    progressClass: 'bg-emerald-500/80 dark:bg-emerald-400/85',
   },
-  {
-    id: 'TKY',
-    shortLabel: 'TKY',
-    city: 'Tokyo',
-    exchange: 'TSE',
-    timeZone: 'Asia/Tokyo',
-    openMinute: 9 * 60,        // 09:00 JST
-    closeMinute: 15 * 60 + 30, // 15:30 JST
-    sizeRank: 3,
+  'closing-soon': {
+    dotClass: 'bg-amber-500 dark:bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.75)] animate-pulse',
+    barTextClass: 'text-amber-700 dark:text-amber-300',
+    badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-500/15 border-amber-500/30',
+    progressClass: 'bg-amber-500/85 dark:bg-amber-400/90',
   },
-  {
-    id: 'SEL',
-    shortLabel: 'SEL',
-    city: 'Seoul',
-    exchange: 'KRX',
-    timeZone: 'Asia/Seoul',
-    openMinute: 9 * 60,        // 09:00 KST
-    closeMinute: 15 * 60 + 30, // 15:30 KST
-    sizeRank: 9,
+  lunch: {
+    dotClass: 'bg-amber-500/80 dark:bg-amber-400/85',
+    barTextClass: 'text-amber-700/90 dark:text-amber-300/85',
+    badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/20',
+    progressClass: 'bg-amber-500/55 dark:bg-amber-400/60',
   },
-  {
-    id: 'SHA',
-    shortLabel: 'SHA',
-    city: 'Shanghai',
-    exchange: 'SSE',
-    timeZone: 'Asia/Shanghai',
-    openMinute: 9 * 60 + 30,   // 09:30 CST
-    closeMinute: 15 * 60,      // 15:00 CST
-    sizeRank: 2,
+  'opening-soon': {
+    dotClass: 'bg-sky-500 dark:bg-sky-400 shadow-[0_0_5px_rgba(56,189,248,0.65)] animate-pulse',
+    barTextClass: 'text-sky-700 dark:text-sky-300',
+    badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15 border-sky-500/25',
+    progressClass: 'bg-sky-500/75 dark:bg-sky-400/75',
   },
-  {
-    id: 'HKG',
-    shortLabel: 'HKG',
-    city: 'Hong Kong',
-    exchange: 'HKEX',
-    timeZone: 'Asia/Hong_Kong',
-    openMinute: 9 * 60 + 30,   // 09:30 HKT
-    closeMinute: 16 * 60,      // 16:00 HKT
-    sizeRank: 5,
+  'pre-market': {
+    dotClass: 'bg-sky-500/90 dark:bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.55)]',
+    barTextClass: 'text-sky-700/90 dark:text-sky-300/90',
+    badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15 border-sky-500/25',
+    progressClass: 'bg-sky-500/65 dark:bg-sky-400/65',
   },
-  {
-    id: 'TPE',
-    shortLabel: 'TPE',
-    city: 'Taipei',
-    exchange: 'TWSE',
-    timeZone: 'Asia/Taipei',
-    openMinute: 9 * 60,        // 09:00 CST
-    closeMinute: 13 * 60 + 30, // 13:30 CST
-    sizeRank: 8,
+  'after-hours': {
+    dotClass: 'bg-violet-500/90 dark:bg-violet-400 shadow-[0_0_4px_rgba(167,139,250,0.55)]',
+    barTextClass: 'text-violet-700/90 dark:text-violet-300/90',
+    badgeClass: 'text-violet-700 dark:text-violet-300 bg-violet-500/15 border-violet-500/25',
+    progressClass: 'bg-violet-500/65 dark:bg-violet-400/65',
   },
-  {
-    id: 'IND',
-    shortLabel: 'IND',
-    city: 'Mumbai',
-    exchange: 'NSE / BSE',
-    timeZone: 'Asia/Kolkata',
-    openMinute: 9 * 60 + 15,   // 09:15 IST
-    closeMinute: 15 * 60 + 30, // 15:30 IST
-    sizeRank: 4,
+  holiday: {
+    dotClass: 'bg-rose-500/85 dark:bg-rose-400/85',
+    barTextClass: 'text-rose-700/80 dark:text-rose-300/80',
+    badgeClass: 'text-rose-700 dark:text-rose-300 bg-rose-500/15 border-rose-500/25',
+    progressClass: 'bg-rose-500/50 dark:bg-rose-400/50',
   },
-  {
-    id: 'DXB',
-    shortLabel: 'DXB',
-    city: 'Dubai',
-    exchange: 'DFM',
-    timeZone: 'Asia/Dubai',
-    openMinute: 10 * 60,       // 10:00 GST (Mon-Fri)
-    closeMinute: 15 * 60,      // 15:00 GST
-    sizeRank: 11,
+  closed: {
+    dotClass: 'bg-muted-foreground/30',
+    barTextClass: 'text-muted-foreground/45',
+    badgeClass: 'text-muted-foreground/60 bg-muted/45 border-border/40',
+    progressClass: 'bg-muted-foreground/30',
   },
-  {
-    id: 'JNB',
-    shortLabel: 'JNB',
-    city: 'Johannesburg',
-    exchange: 'JSE',
-    timeZone: 'Africa/Johannesburg',
-    openMinute: 9 * 60,        // 09:00 SAST
-    closeMinute: 17 * 60,      // 17:00 SAST
-    sizeRank: 12,
-  },
-  {
-    id: 'FRA',
-    shortLabel: 'FRA',
-    city: 'Frankfurt',
-    exchange: 'Xetra',
-    timeZone: 'Europe/Berlin',
-    openMinute: 9 * 60,        // 09:00 CET/CEST
-    closeMinute: 17 * 60 + 30, // 17:30 CET/CEST
-    sizeRank: 7,
-  },
-  {
-    id: 'LON',
-    shortLabel: 'LON',
-    city: 'London',
-    exchange: 'LSE',
-    timeZone: 'Europe/London',
-    openMinute: 8 * 60,        // 08:00 GMT/BST
-    closeMinute: 16 * 60 + 30, // 16:30 GMT/BST
-    sizeRank: 6,
-  },
-  {
-    id: 'SAO',
-    shortLabel: 'SAO',
-    city: 'São Paulo',
-    exchange: 'B3',
-    timeZone: 'America/Sao_Paulo',
-    openMinute: 10 * 60,       // 10:00 BRT
-    closeMinute: 17 * 60,      // 17:00 BRT
-    sizeRank: 13,
-  },
-  {
-    id: 'NYC',
-    shortLabel: 'NYC',
-    city: 'New York',
-    exchange: 'NYSE / Nasdaq',
-    timeZone: 'America/New_York',
-    openMinute: 9 * 60 + 30,   // 09:30 EST/EDT
-    closeMinute: 16 * 60,      // 16:00 EST/EDT
-    sizeRank: 1,
-  },
-];
-
-const WEEKDAY_TO_INDEX: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
 };
-
-interface SessionStatus {
-  def: SessionDef;
-  isOpen: boolean;
-  localTime: string;
-  detail: string;
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function formatDurationMinutes(totalMinutes: number): string {
-  const clamped = Math.max(1, Math.round(totalMinutes));
-  const days = Math.floor(clamped / (24 * 60));
-  const hours = Math.floor((clamped % (24 * 60)) / 60);
-  const mins = clamped % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
-}
-
-function getSessionStatus(def: SessionDef, now: Date): SessionStatus {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: def.timeZone,
-      weekday: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).formatToParts(now);
-
-    const weekdayStr = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon';
-    const rawHour = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10);
-    const minute = Number.parseInt(parts.find((p) => p.type === 'minute')?.value ?? '0', 10);
-    const hour = rawHour === 24 ? 0 : rawHour;
-    const dow = WEEKDAY_TO_INDEX[weekdayStr] ?? 1;
-    const localMinutes = hour * 60 + minute;
-    const localTime = `${pad2(hour)}:${pad2(minute)}`;
-
-    const isWeekday = dow >= 1 && dow <= 5;
-    if (isWeekday && localMinutes >= def.openMinute && localMinutes < def.closeMinute) {
-      return {
-        def,
-        isOpen: true,
-        localTime,
-        detail: `Closes in ${formatDurationMinutes(def.closeMinute - localMinutes)}`,
-      };
-    }
-
-    // Calculate minutes until next weekday open
-    let daysUntilOpen = 0;
-    if (dow === 6) {
-      daysUntilOpen = 2; // Sat -> Mon
-    } else if (dow === 0) {
-      daysUntilOpen = 1; // Sun -> Mon
-    } else if (localMinutes >= def.closeMinute) {
-      daysUntilOpen = dow === 5 ? 3 : 1; // Fri evening -> Mon, else tomorrow
-    }
-
-    const minsUntilOpen = daysUntilOpen * 24 * 60 + (def.openMinute - localMinutes);
-    return {
-      def,
-      isOpen: false,
-      localTime,
-      detail: `Opens in ${formatDurationMinutes(minsUntilOpen)}`,
-    };
-  } catch {
-    return { def, isOpen: false, localTime: '--:--', detail: 'Closed' };
-  }
-}
 
 // ── Recurring Special Briefings Schedule (compact popover) ───────────────────
 
@@ -418,11 +259,19 @@ const LiveUtcClock = memo(function LiveUtcClock() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const tick = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       setNow(new Date());
-    }, 1000);
-    return () => window.clearInterval(id);
+    };
+    const id = window.setInterval(tick, 1000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   const utcTime = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())} UTC`;
@@ -447,12 +296,24 @@ export const DeskStatusBar = memo(function DeskStatusBar({
   onOpenForwardWire,
 }: DeskStatusBarProps) {
   const [now, setNow] = useState(() => new Date());
+  const [popoverSort, setPopoverSort] = useState<'activity' | 'globe'>('activity');
   const isMobile = useIsMobile();
 
   // 15-second tick keeps sessions & briefing countdowns accurate without re-rendering every second
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 15_000);
-    return () => window.clearInterval(id);
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNow(new Date());
+    };
+    const id = window.setInterval(tick, 15_000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   const nowMs = now.getTime();
@@ -463,20 +324,38 @@ export const DeskStatusBar = memo(function DeskStatusBar({
     [now],
   );
 
-  // In the compact bar, prioritize currently OPEN markets first, then largest by market cap.
+  const prioritizedSessions = useMemo(
+    () => sortSessionsByActivity(sessions),
+    [sessions],
+  );
+
+  const capSummary = useMemo(
+    () => summarizeMarketCaps(sessions),
+    [sessions],
+  );
+
+  // In the compact bar, prioritize active sessions (open/closing -> lunch -> extended -> holiday -> closed), then market cap.
   const barLimit = isMobile ? 4 : 9;
-  const { barSessions, hiddenSessionCount, openCount } = useMemo(() => {
-    const prioritized = [...sessions].sort((a, b) => {
-      if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
-      return a.def.sizeRank - b.def.sizeRank;
-    });
-    const openTotal = sessions.filter((s) => s.isOpen).length;
-    return {
-      barSessions: prioritized.slice(0, barLimit),
-      hiddenSessionCount: Math.max(0, prioritized.length - barLimit),
-      openCount: openTotal,
-    };
-  }, [sessions, barLimit]);
+  const barSessions = prioritizedSessions.slice(0, barLimit);
+  const hiddenSessionCount = Math.max(0, prioritizedSessions.length - barLimit);
+  const popoverSessions = popoverSort === 'activity' ? prioritizedSessions : sessions;
+
+  const openBarWidthPct = capSummary.totalCapUsdT > 0
+    ? (capSummary.openCapUsdT / capSummary.totalCapUsdT) * 100
+    : 0;
+  const lunchBarWidthPct = capSummary.totalCapUsdT > 0
+    ? (capSummary.lunchCapUsdT / capSummary.totalCapUsdT) * 100
+    : 0;
+  const extBarWidthPct = capSummary.totalCapUsdT > 0
+    ? (capSummary.extendedCapUsdT / capSummary.totalCapUsdT) * 100
+    : 0;
+
+  const triggerSummaryParts = [
+    `${capSummary.openCount}/${sessions.length} open`,
+    ...(capSummary.lunchCount > 0 ? [`${capSummary.lunchCount} lunch`] : []),
+    ...(capSummary.extendedCount > 0 ? [`${capSummary.extendedCount} ext`] : []),
+    ...(capSummary.holidayCount > 0 ? [`${capSummary.holidayCount} holiday`] : []),
+  ].join(' · ');
 
   const briefings = useMemo(() => {
     return BRIEFING_SLOTS.map((slot) => {
@@ -514,26 +393,30 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 rounded px-1 -mx-1 py-0.5 hover:bg-muted/40 transition-colors touch-manipulation min-w-0"
-                title={`Global market sessions (${openCount} of ${sessions.length} open — click to view all)`}
-                aria-label={`Global market sessions (${openCount} of ${sessions.length} open)`}
+                title={`Global market sessions (${triggerSummaryParts} — click for market caps & hours)`}
+                aria-label={`Global market sessions (${triggerSummaryParts})`}
               >
-                {barSessions.map((s) => (
-                  <span
-                    key={s.def.id}
-                    className={cn(
-                      'inline-flex items-center gap-0.5 sm:gap-1 font-mono text-[8.5px] sm:text-[9px] font-bold tracking-wide shrink-0',
-                      s.isOpen ? 'text-foreground/95' : 'text-muted-foreground/45',
-                    )}
-                  >
+                {barSessions.map((s) => {
+                  const style = PHASE_STYLES[s.phase];
+                  return (
                     <span
+                      key={s.def.id}
+                      title={`${s.def.city} (${s.def.exchange} · ${formatMarketCap(s.def.marketCapUsdT)}) — ${s.phaseLabel}: ${s.detail}`}
                       className={cn(
-                        'h-1.5 w-1.5 rounded-full shrink-0',
-                        s.isOpen ? 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.7)]' : 'bg-muted-foreground/30',
+                        'inline-flex items-center gap-0.5 sm:gap-1 font-mono text-[8.5px] sm:text-[9px] font-bold tracking-wide shrink-0',
+                        style.barTextClass,
                       )}
-                    />
-                    <span>{s.def.shortLabel}</span>
-                  </span>
-                ))}
+                    >
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full shrink-0',
+                          style.dotClass,
+                        )}
+                      />
+                      <span>{s.def.shortLabel}</span>
+                    </span>
+                  );
+                })}
                 {hiddenSessionCount > 0 && (
                   <span className="font-mono text-[8.5px] font-bold text-muted-foreground/50 shrink-0">
                     +{hiddenSessionCount}
@@ -544,52 +427,193 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             <PopoverContent
               align="start"
               sideOffset={6}
-              className="w-64 rounded-xl border-border/60 bg-background/95 p-3 shadow-xl backdrop-blur-md"
+              className="w-[min(calc(100vw-1.5rem),22rem)] rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
             >
+              {/* Popover Header */}
               <div className="flex items-center justify-between pb-2 border-b border-border/40">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/85">
                   <Globe className="h-3 w-3 text-sky-400" />
-                  Sessions ({openCount}/{sessions.length})
+                  Global Sessions
                 </span>
-                <span className="font-mono text-[9.5px] text-muted-foreground/60">{utcDateHeader}</span>
+                <span className="font-mono text-[9.5px] tabular-nums text-muted-foreground/75">
+                  {utcDateHeader}
+                </span>
               </div>
-              <div className="mt-2 max-h-[60dvh] overflow-y-auto space-y-2 text-[11px] scrollbar-none">
-                {sessions.map((s) => (
-                  <div key={s.def.id} className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'h-1.5 w-1.5 rounded-full shrink-0',
-                            s.isOpen ? 'bg-emerald-400' : 'bg-muted-foreground/35',
-                          )}
-                        />
-                        <span className="font-bold text-foreground">{s.def.city}</span>
-                        <span className="text-[9.5px] text-muted-foreground/55">{s.def.exchange}</span>
-                      </div>
-                      <div className="pl-3 text-[10px] text-muted-foreground/65">{s.detail}</div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-[10.5px] font-semibold tabular-nums text-foreground/85">
-                        {s.localTime}
-                      </div>
-                      <div
-                        className={cn(
-                          'text-[9px] font-bold uppercase tracking-wider',
-                          s.isOpen ? 'text-emerald-400' : 'text-muted-foreground/45',
-                        )}
-                      >
-                        {s.isOpen ? 'Open' : 'Closed'}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                <div className="pt-1.5 border-t border-border/30 flex items-center justify-between text-[10px] text-muted-foreground/65">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                    <span className="font-semibold text-foreground/80">BTC · Hyperliquid Perps</span>
+
+              {/* Active Global Equity Market Cap Meter */}
+              <div className="mt-2 rounded-lg border border-border/45 bg-muted/35 px-2.5 py-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground/80">
+                    Active Equity Cap
                   </span>
-                  <span className="font-mono font-bold text-amber-400">24/7</span>
+                  <div className="font-mono tabular-nums text-right">
+                    <span className="text-[11px] font-bold text-foreground">
+                      {formatMarketCap(capSummary.openCapUsdT)}
+                    </span>
+                    <span className="text-[9.5px] text-muted-foreground/70">
+                      {' '}/ {formatMarketCap(capSummary.totalCapUsdT)} ({capSummary.openPct}%)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Segmented open + lunch + extended market cap bar */}
+                <div className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-muted/80">
+                  {openBarWidthPct > 0 && (
+                    <div
+                      className="h-full bg-emerald-500 dark:bg-emerald-400 transition-all duration-500"
+                      style={{ width: `${openBarWidthPct}%` }}
+                      title={`Regular trading open: ${formatMarketCap(capSummary.openCapUsdT)} (${capSummary.openPct}%)`}
+                    />
+                  )}
+                  {lunchBarWidthPct > 0 && (
+                    <div
+                      className="h-full bg-amber-500/85 dark:bg-amber-400/85 transition-all duration-500"
+                      style={{ width: `${lunchBarWidthPct}%` }}
+                      title={`Midday lunch recess: ${formatMarketCap(capSummary.lunchCapUsdT)} (${capSummary.lunchPct}%)`}
+                    />
+                  )}
+                  {extBarWidthPct > 0 && (
+                    <div
+                      className="h-full bg-sky-500/85 dark:bg-sky-400/85 transition-all duration-500"
+                      style={{ width: `${extBarWidthPct}%` }}
+                      title={`Extended hours: ${formatMarketCap(capSummary.extendedCapUsdT)} (${capSummary.extendedPct}%)`}
+                    />
+                  )}
+                </div>
+
+                {/* Phase breakdown + sort toggle */}
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[9.5px]">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground/80">
+                    <span className={cn('font-semibold', capSummary.openCount > 0 ? 'text-emerald-600 dark:text-emerald-400' : '')}>
+                      {capSummary.openCount}/{sessions.length} open
+                    </span>
+                    {capSummary.lunchCount > 0 && (
+                      <span className="font-semibold text-amber-600 dark:text-amber-400">
+                        {capSummary.lunchCount} lunch
+                      </span>
+                    )}
+                    {capSummary.extendedCount > 0 && (
+                      <span className="font-semibold text-sky-600 dark:text-sky-400">
+                        +{capSummary.extendedCount} ext
+                      </span>
+                    )}
+                    {capSummary.holidayCount > 0 && (
+                      <span className="font-semibold text-rose-600 dark:text-rose-400">
+                        {capSummary.holidayCount} holiday
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className="inline-flex items-center rounded-md border border-border/60 bg-muted/70 p-0.5 text-[8.5px] font-bold uppercase tracking-wider shrink-0"
+                    role="group"
+                    aria-label="Sort sessions"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPopoverSort('activity')}
+                      className={cn(
+                        'rounded px-1.5 py-0.5 transition-colors',
+                        popoverSort === 'activity'
+                          ? 'bg-background text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Live
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPopoverSort('globe')}
+                      className={cn(
+                        'rounded px-1.5 py-0.5 transition-colors',
+                        popoverSort === 'globe'
+                          ? 'bg-background text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      E→W
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Exchange List */}
+              <div className="mt-2 max-h-[54dvh] overflow-y-auto space-y-1 text-[11px] scrollbar-none">
+                {popoverSessions.map((s) => {
+                  const style = PHASE_STYLES[s.phase];
+                  return (
+                    <div
+                      key={s.def.id}
+                      className="rounded-lg px-2 py-1.5 hover:bg-muted/35 transition-colors"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={cn(
+                                'h-1.5 w-1.5 rounded-full shrink-0',
+                                style.dotClass,
+                              )}
+                            />
+                            <span className="font-bold text-foreground leading-tight">
+                              {s.def.city}
+                            </span>
+                            <span className="text-[9.5px] text-muted-foreground/60 leading-tight">
+                              {s.def.exchange}
+                            </span>
+                            <span
+                              className="rounded border border-border/45 bg-muted/50 px-1 py-px font-mono text-[9px] font-semibold tabular-nums text-foreground/80 leading-tight"
+                              title={`Approx. ${s.def.exchange} listed equity market cap`}
+                            >
+                              {formatMarketCap(s.def.marketCapUsdT)}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 pl-3 text-[10px] text-muted-foreground/70 leading-snug truncate">
+                            {s.detail}
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
+                          <div className="font-mono text-[10.5px] font-semibold tabular-nums text-foreground/90 leading-none">
+                            {s.localTime}
+                          </div>
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded border px-1.5 py-px text-[8px] font-bold uppercase tracking-wider leading-tight',
+                              style.badgeClass,
+                            )}
+                          >
+                            {s.phaseLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      {s.sessionProgress !== null && (
+                        <div className="mt-1.5 pl-3">
+                          <div className="h-[2px] w-full overflow-hidden rounded-full bg-muted/70">
+                            <div
+                              className={cn('h-full rounded-full transition-all duration-500', style.progressClass)}
+                              style={{ width: `${Math.round(s.sessionProgress * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Footer: 24/7 Crypto + Data Note */}
+              <div className="mt-2 pt-2 border-t border-border/35 space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground/70">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.65)]" />
+                    <span className="font-semibold text-foreground/85">BTC · Hyperliquid Perps</span>
+                  </span>
+                  <span className="font-mono font-bold text-amber-500 dark:text-amber-400">24/7</span>
+                </div>
+                <div className="text-[9px] text-muted-foreground/50">
+                  Approx. domestic equity market caps (USD) · Holiday-aware
                 </div>
               </div>
             </PopoverContent>
