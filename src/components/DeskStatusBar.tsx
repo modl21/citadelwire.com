@@ -305,6 +305,35 @@ function extractUpcomingCatalysts(posts: NostrEvent[] | undefined, nowMs: number
   };
 }
 
+// ── Isolated 1-Second Live UTC Clock ─────────────────────────────────────────
+
+const LiveUtcClock = memo(function LiveUtcClock({ showDate = true }: { showDate?: boolean }) {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNow(new Date());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const utcTime = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())} UTC`;
+  const utcDate = `${MONTHS_SHORT[now.getUTCMonth()]} ${now.getUTCDate()}`;
+
+  return (
+    <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-foreground/85 shrink-0">
+      <Clock className="h-2.5 w-2.5 text-muted-foreground/60 shrink-0" />
+      <span>{utcTime}</span>
+      {showDate && (
+        <span className="hidden sm:inline text-muted-foreground/45 font-sans font-medium">
+          · {utcDate}
+        </span>
+      )}
+    </span>
+  );
+});
+
 // ── Main Component ───────────────────────────────────────────────────────────
 
 interface DeskStatusBarProps {
@@ -318,15 +347,14 @@ export const DeskStatusBar = memo(function DeskStatusBar({
 }: DeskStatusBarProps) {
   const [now, setNow] = useState(() => new Date());
 
-  // 15-second tick keeps HH:MM clocks & countdowns accurate with minimal re-renders
+  // 15-second tick keeps sessions & briefing countdowns accurate without re-rendering every second
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 15_000);
     return () => window.clearInterval(id);
   }, []);
 
   const nowMs = now.getTime();
-  const utcTime = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())} UTC`;
-  const utcDate = `${MONTHS_SHORT[now.getUTCMonth()]} ${now.getUTCDate()}`;
+  const utcShort = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())} UTC`;
 
   const sessions = useMemo(
     () => MARKET_SESSIONS.map((def) => getSessionStatus(def, now)),
@@ -355,17 +383,11 @@ export const DeskStatusBar = memo(function DeskStatusBar({
 
   return (
     <div className="border-t border-border/25 px-3 sm:px-6 py-1.5 space-y-1">
-      {/* Row 1: Live UTC Clock · Global Market Sessions · Next Special Briefing */}
+      {/* Row 1: Live UTC Clock (to the second) · Global Market Sessions · Next Special Briefing */}
       <div className="flex items-center justify-between gap-2 text-[9.5px] sm:text-[10px]">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 overflow-x-auto scrollbar-none">
-          {/* UTC Clock */}
-          <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-foreground/80 shrink-0">
-            <Clock className="h-2.5 w-2.5 text-muted-foreground/60 shrink-0" />
-            <span>{utcTime}</span>
-            <span className="hidden sm:inline text-muted-foreground/45 font-sans font-medium">
-              · {utcDate}
-            </span>
-          </span>
+          {/* Live 1-second UTC Clock */}
+          <LiveUtcClock />
 
           <span className="h-3 w-px bg-border/40 shrink-0" />
 
@@ -407,7 +429,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
                   <Globe className="h-3 w-3 text-sky-400" />
                   Global Market Sessions
                 </span>
-                <span className="font-mono text-[9.5px] text-muted-foreground/60">{utcTime}</span>
+                <span className="font-mono text-[9.5px] text-muted-foreground/60">{utcShort}</span>
               </div>
               <div className="mt-2 space-y-2 text-[11px]">
                 {sessions.map((s) => (

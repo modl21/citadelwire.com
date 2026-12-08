@@ -334,6 +334,15 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
         >
           Join our SimpleX channel
         </a>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="ml-auto inline-flex shrink-0 items-center justify-center rounded-full p-1 text-muted-foreground/55 hover:bg-muted/60 hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40 touch-manipulation"
+          title="Refresh"
+          aria-label="Refresh"
+        >
+          <RefreshCw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+        </button>
       </div>
     </div>
   );
@@ -928,13 +937,6 @@ const Index = () => {
                 <RssButton />
                 <ThemeToggleButton />
                 <DonateButton />
-                <button
-                  onClick={() => window.location.reload()}
-                  className="hidden p-2 rounded-full hover:bg-muted/60 transition-colors text-muted-foreground/50 hover:text-foreground sm:inline-flex"
-                  title="Refresh"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                </button>
               </div>
             </div>
 
