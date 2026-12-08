@@ -136,6 +136,96 @@ const FEED_DEFINITIONS = [
   },
 ];
 
+const SITE_DESCRIPTION =
+  'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+
+const EDITION_PAGES = [
+  {
+    slug: 'briefings',
+    label: 'BRIEFINGS',
+    title: 'Briefings — Morning, Daily, Weekly, Forward & Editor Wires · CITADEL WIRE',
+    description:
+      'High-signal CITADEL WIRE briefings — Morning, Daily, Weekly, Forward, and Editor Wires covering global geopolitics, macro markets, and Bitcoin without hourly updates.',
+    schedule: 'Morning · Daily · Weekly · Forward · Editor',
+    changefreq: 'daily',
+    priority: '0.9',
+    rssPath: '/feed/briefings.xml',
+    types: new Set(['morning-wire', 'daily-wire', 'weekly-wire', 'forward-wire', 'editor-wire']),
+  },
+  {
+    slug: 'morning',
+    label: 'MORNING WIRE',
+    title: 'Morning Wire — Pre-Market Macro & Geopolitics Briefing · CITADEL WIRE',
+    description:
+      'CITADEL WIRE Morning Wire briefings published Tue–Sun at 12:30 UTC: overnight geopolitics, pre-market macro catalysts, central bank watch, and weekend crypto tape.',
+    schedule: 'Tue–Sun · 12:30 UTC',
+    changefreq: 'daily',
+    priority: '0.8',
+    rssPath: '/feed/morning.xml',
+    types: new Set(['morning-wire']),
+  },
+  {
+    slug: 'daily',
+    label: 'DAILY WIRE',
+    title: 'Daily Wire — End-of-Day Global News & Markets Recap · CITADEL WIRE',
+    description:
+      'CITADEL WIRE Daily Wire published daily at 21:30 UTC: concise synthesis of the day’s most important global news, macro market moves, Bitcoin, and tech.',
+    schedule: 'Daily · 21:30 UTC',
+    changefreq: 'daily',
+    priority: '0.8',
+    rssPath: '/feed/daily.xml',
+    types: new Set(['daily-wire']),
+  },
+  {
+    slug: 'weekly',
+    label: 'WEEKLY WIRE',
+    title: 'Weekly Wire — Weekly Geopolitics & Macro Market Synthesis · CITADEL WIRE',
+    description:
+      'CITADEL WIRE Weekly Wire published Fridays at 21:45 UTC: full weekly synthesis of global geopolitics, macro markets, energy, Bitcoin, and major technology shifts.',
+    schedule: 'Fridays · 21:45 UTC',
+    changefreq: 'weekly',
+    priority: '0.8',
+    rssPath: '/feed/weekly.xml',
+    types: new Set(['weekly-wire']),
+  },
+  {
+    slug: 'forward',
+    label: 'FORWARD WIRE',
+    title: 'Forward Wire — Week-Ahead Macro Calendar & Catalysts · CITADEL WIRE',
+    description:
+      'CITADEL WIRE Forward Wire published Mondays at 11:15 UTC: week-ahead global economic calendar, central bank decisions, geopolitical deadlines, and market watchlists.',
+    schedule: 'Mondays · 11:15 UTC',
+    changefreq: 'weekly',
+    priority: '0.8',
+    rssPath: '/feed/forward.xml',
+    types: new Set(['forward-wire']),
+  },
+  {
+    slug: 'editor',
+    label: 'EDITOR WIRE',
+    title: 'Editor Wire — Hand-Picked Breaking Stories & Analysis · CITADEL WIRE',
+    description:
+      'CITADEL WIRE Editor Wire: hand-picked breaking developments, security disclosures, Bitcoin cryptography, and deep geopolitical stories curated by the editor.',
+    schedule: 'Continuous · Hand-picked',
+    changefreq: 'daily',
+    priority: '0.8',
+    rssPath: '/feed/editor.xml',
+    types: new Set(['editor-wire']),
+  },
+  {
+    slug: 'code',
+    label: 'CODE WIRE',
+    title: 'Code Wire — Open-Source Software Releases · CITADEL WIRE',
+    description:
+      'CITADEL WIRE Code Wire: real-time tracking of notable open-source software releases across 400+ critical projects in Bitcoin, privacy, AI, Linux, and security.',
+    schedule: 'Real-time · 400+ projects',
+    changefreq: 'daily',
+    priority: '0.7',
+    rssPath: '/feed/code.xml',
+    types: new Set(['code-wire']),
+  },
+];
+
 function escapeXml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -1123,8 +1213,16 @@ function buildSitemapXml(entries) {
     ? toIsoDate(entries[0].event.created_at)
     : new Date().toISOString();
 
+  const editionUrls = EDITION_PAGES.map((ed) => {
+    const latestMatch = entries.find((entry) => ed.types.has(entry.postType));
+    const lastMod = latestMatch ? toIsoDate(latestMatch.event.created_at) : latestLastMod;
+    return `  <url>\n    <loc>${SITE_URL}/${ed.slug}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>${ed.changefreq}</changefreq>\n    <priority>${ed.priority}</priority>\n  </url>`;
+  });
+
   const staticUrls = [
     `  <url>\n    <loc>${SITE_URL}/</loc>\n    <lastmod>${latestLastMod}</lastmod>\n    <changefreq>hourly</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+    ...editionUrls,
+    `  <url>\n    <loc>${SITE_URL}/about</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.7</priority>\n  </url>`,
     `  <url>\n    <loc>${SITE_URL}/donate</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.6</priority>\n  </url>`,
   ];
 
@@ -1138,6 +1236,177 @@ function buildSitemapXml(entries) {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${[...staticUrls, ...postUrls].join('\n')}
 </urlset>
+`;
+}
+
+function buildNewsSitemapXml(entries) {
+  const cutoffSec = Math.floor(Date.now() / 1000) - 48 * 60 * 60;
+  const recent48h = entries.filter(({ event }) => event.created_at >= cutoffSec);
+  const selected = (recent48h.length > 0 ? recent48h : entries.slice(0, 10)).slice(0, 100);
+
+  const items = selected.map(({ event, itemTitle, postUrl }) => {
+    const pubDate = toIsoDate(event.created_at);
+    return `  <url>
+    <loc>${escapeXml(postUrl)}</loc>
+    <news:news>
+      <news:publication>
+        <news:name>CITADEL WIRE</news:name>
+        <news:language>en</news:language>
+      </news:publication>
+      <news:publication_date>${pubDate}</news:publication_date>
+      <news:title>${escapeXml(truncate(itemTitle, 110))}</news:title>
+    </news:news>
+  </url>`;
+  });
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+${items.join('\n')}
+</urlset>
+`;
+}
+
+function buildPostMarkdown(entry) {
+  const { event, category, itemTitle, postUrl } = entry;
+  const publishedIso = toIsoDate(event.created_at);
+  const safeTitle = String(itemTitle).replace(/"/g, '\\"');
+  return `---
+title: "${safeTitle}"
+edition: "${category}"
+published_at: "${publishedIso}"
+canonical_url: "${postUrl}"
+nostr_event_id: "${event.id}"
+source: "CITADEL WIRE"
+---
+
+# ${itemTitle}
+
+*${category} · ${publishedIso} · [View on CITADEL WIRE](${postUrl})*
+
+${event.content.trim()}
+`;
+}
+
+function buildLlmsTxt(entries) {
+  const briefingsTypes = new Set(['morning-wire', 'daily-wire', 'weekly-wire', 'forward-wire', 'editor-wire']);
+  const latestBriefings = entries
+    .filter((entry) => briefingsTypes.has(entry.postType))
+    .slice(0, 8)
+    .map((entry) => {
+      const slug = getPostUtcSlug(entry.event);
+      return `- [${entry.category}: ${entry.itemTitle}](${SITE_URL}/posts/${slug}/index.md) (${toIsoDate(entry.event.created_at)})`;
+    });
+
+  return `# CITADEL WIRE
+
+> ${SITE_DESCRIPTION}
+
+CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, and Markdown. There are no ads, no sponsors, and no paywalls.
+
+## Live & Machine-Readable Feeds
+
+- [Latest Wires (Markdown)](${SITE_URL}/latest.md): Latest 48 hours of dispatches and briefings in clean Markdown for single-request ingestion.
+- [Full Agent Digest](${SITE_URL}/llms-full.txt): Extended Markdown digest of recent briefings, editor picks, and headlines.
+- [All Wires (JSON Feed 1.1)](${SITE_URL}/feed.json): Structured JSON feed of the latest 100 wires across all editions.
+- [Briefings Only (JSON Feed 1.1)](${SITE_URL}/feed/briefings.json): Morning, Daily, Weekly, Forward, and Editor wires without hourly updates.
+- [All Wires (RSS 2.0)](${SITE_URL}/feed.xml): Full RSS firehose.
+- [Briefings Only (RSS 2.0)](${SITE_URL}/feed/briefings.xml): High-signal briefings RSS.
+- [Signed Nostr Snapshot](${SITE_URL}/latest-feed.json): Latest 100 signed Nostr kind:1 events.
+- [Archive Search Index](${SITE_URL}/archive/search-index.json): Searchable index across the full historical archive.
+- [Live Markets Snapshot](${SITE_URL}/markets.json): BTC, Gold, Brent Oil, S&P 500, US 10Y yield, and Bitcoin block height.
+
+## Editions & Publication Schedule
+
+- [All Wires (Live Terminal)](${SITE_URL}/): Full live wire with hourly Main Wire updates from 120+ global sources.
+${EDITION_PAGES.map((ed) => `- [${ed.label}](${SITE_URL}/${ed.slug}): ${ed.schedule} — ${ed.description}`).join('\n')}
+
+## Latest Briefings & Editor Picks
+
+${latestBriefings.length > 0 ? latestBriefings.join('\n') : '- See https://citadelwire.com/latest.md for the latest dispatches.'}
+
+## Individual Post Markdown
+
+Every wire post at \`${SITE_URL}/posts/<slug>\` also serves raw Markdown with YAML frontmatter at \`${SITE_URL}/posts/<slug>/index.md\`.
+
+## Site Info
+
+- [About CITADEL WIRE](${SITE_URL}/about): Editorial mission, schedule, Nostr identity, and infrastructure details.
+- [Support / Donate](${SITE_URL}/donate): Reader-funded via Bitcoin Lightning, on-chain BTC, and Monero.
+- [Nostr Identity](https://primal.net/wire): \`wire@primal.net\` (pubkey \`${CITADEL_PUBKEY}\`).
+- [Sitemap](${SITE_URL}/sitemap.xml) & [Google News Sitemap](${SITE_URL}/news-sitemap.xml).
+`;
+}
+
+function buildLatestMarkdown(entries) {
+  const cutoffSec = Math.floor(Date.now() / 1000) - 48 * 60 * 60;
+  const recent48h = entries.filter(({ event }) => event.created_at >= cutoffSec);
+  const selected = (recent48h.length > 0 ? recent48h : entries.slice(0, 30)).slice(0, 60);
+  const updatedAt = entries.length > 0 ? toIsoDate(entries[0].event.created_at) : new Date().toISOString();
+
+  const sections = selected.map((entry) => {
+    const slug = getPostUtcSlug(entry.event);
+    return `## [${entry.category}] ${entry.itemTitle}
+
+- Published: ${toIsoDate(entry.event.created_at)}
+- URL: ${entry.postUrl}
+- Markdown: ${SITE_URL}/posts/${slug}/index.md
+
+${entry.event.content.trim()}
+`;
+  });
+
+  return `# CITADEL WIRE — Latest Dispatches (Markdown)
+
+> ${SITE_DESCRIPTION}
+
+- Updated: ${updatedAt}
+- Items: ${selected.length}
+- Agent guide: ${SITE_URL}/llms.txt
+- JSON Feed: ${SITE_URL}/feed.json
+
+---
+
+${sections.join('\n---\n\n')}
+`;
+}
+
+function buildLlmsFullTxt(entries) {
+  const briefingsTypes = new Set(['morning-wire', 'daily-wire', 'weekly-wire', 'forward-wire', 'editor-wire']);
+  const briefings = entries.filter((entry) => briefingsTypes.has(entry.postType)).slice(0, 20);
+  const mainHeadlines = entries.filter((entry) => entry.postType === 'standard').slice(0, 24);
+  const updatedAt = entries.length > 0 ? toIsoDate(entries[0].event.created_at) : new Date().toISOString();
+
+  const briefingBlocks = briefings.map((entry) => {
+    const slug = getPostUtcSlug(entry.event);
+    return `### [${entry.category}] ${entry.itemTitle}
+Published: ${toIsoDate(entry.event.created_at)} | URL: ${entry.postUrl} | Markdown: ${SITE_URL}/posts/${slug}/index.md
+
+${entry.event.content.trim()}
+`;
+  });
+
+  const mainBlocks = mainHeadlines.map((entry) => {
+    const slug = getPostUtcSlug(entry.event);
+    return `- **${toIsoDate(entry.event.created_at)}** — [${entry.itemTitle}](${SITE_URL}/posts/${slug}/index.md): ${entry.summary}`;
+  });
+
+  return `# CITADEL WIRE — Full Agent Digest
+
+> ${SITE_DESCRIPTION}
+
+- Updated: ${updatedAt}
+- Directory: ${SITE_URL}/llms.txt
+- Latest 48h feed: ${SITE_URL}/latest.md
+- JSON Feed: ${SITE_URL}/feed.json
+- Briefings JSON: ${SITE_URL}/feed/briefings.json
+
+## Recent Briefings & Editor Wires
+
+${briefingBlocks.join('\n---\n\n')}
+
+## Recent Hourly Main Wire Headlines
+
+${mainBlocks.join('\n')}
 `;
 }
 
@@ -1344,13 +1613,141 @@ function withCanonicalMeta(html, canonicalPath) {
   return out;
 }
 
+function injectPageJsonLd(html, jsonLdObj) {
+  const safeJson = JSON.stringify(jsonLdObj).replace(/<\/script/gi, '<\\/script');
+  const scriptTag = `<script type="application/ld+json" data-page-ld="true">${safeJson}</script>`;
+  return replaceOrInsertHeadTag(
+    html,
+    /<script type="application\/ld\+json" data-page-ld="true">[\s\S]*?<\/script>/,
+    scriptTag,
+  );
+}
+
+function injectRootStaticHtml(html, innerHtml) {
+  if (!innerHtml) return html;
+  return html.replace(
+    /<div id="root">[\s\S]*?<\/div>/,
+    `<div id="root">${innerHtml}</div>`,
+  );
+}
+
+function extractRootStaticHtml(html) {
+  const match = /<div id="root">([\s\S]*?)<\/div>/.exec(html);
+  const inner = match?.[1]?.trim();
+  return inner || null;
+}
+
+function buildPostStaticBody(entry, slug) {
+  const publishedIso = toIsoDate(entry.event.created_at);
+  return `<main style="max-width:42rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65">
+      <nav style="margin-bottom:1.25rem;font-size:0.875rem">
+        <a href="/" style="color:#f59e0b;text-decoration:none;font-weight:700">CITADEL WIRE</a>
+        <span style="opacity:0.45"> · </span>
+        <a href="/briefings" style="color:inherit;opacity:0.8">Briefings</a>
+        <span style="opacity:0.45"> · </span>
+        <a href="/posts/${escapeAttribute(slug)}/index.md" style="color:inherit;opacity:0.8">Markdown</a>
+      </nav>
+      <article>
+        <p style="font-size:0.75rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#f59e0b;margin:0 0 0.5rem">${escapeHtml(entry.category)}</p>
+        <h1 style="font-size:1.5rem;font-weight:800;line-height:1.25;margin:0 0 0.5rem">${escapeHtml(entry.itemTitle)}</h1>
+        <p style="font-size:0.8rem;opacity:0.65;margin:0 0 1.25rem"><time datetime="${escapeAttribute(publishedIso)}">${escapeHtml(publishedIso)}</time></p>
+        <div>${entry.htmlContent}</div>
+      </article>
+    </main>`;
+}
+
+function buildHomeStaticBody(entries) {
+  const latest = entries.slice(0, 25);
+  const itemsHtml = latest
+    .map((entry) => {
+      const slug = getPostUtcSlug(entry.event);
+      const publishedIso = toIsoDate(entry.event.created_at);
+      return `<article style="padding:0.9rem 0;border-top:1px solid rgba(255,255,255,0.1)">
+          <div style="font-size:0.75rem;opacity:0.7;margin-bottom:0.25rem"><strong>${escapeHtml(entry.category)}</strong> · <time datetime="${escapeAttribute(publishedIso)}">${escapeHtml(publishedIso)}</time></div>
+          <h2 style="font-size:1rem;margin:0 0 0.3rem"><a href="/posts/${escapeAttribute(slug)}" style="color:inherit;text-decoration:none">${escapeHtml(entry.itemTitle)}</a></h2>
+          <p style="font-size:0.875rem;opacity:0.8;margin:0">${escapeHtml(entry.summary)}</p>
+        </article>`;
+    })
+    .join('\n');
+
+  const navLinks = EDITION_PAGES.map(
+    (ed) => `<a href="/${escapeAttribute(ed.slug)}" style="color:inherit;margin-right:0.75rem">${escapeHtml(ed.label)}</a>`,
+  ).join('');
+
+  return `<main style="max-width:42rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.6">
+      <header style="margin-bottom:1.5rem">
+        <h1 style="font-size:1.75rem;font-weight:900;margin:0 0 0.5rem">CITADEL WIRE</h1>
+        <p style="margin:0 0 0.75rem;opacity:0.85">${escapeHtml(SITE_DESCRIPTION)}</p>
+        <nav style="font-size:0.8rem;opacity:0.75">${navLinks}<a href="/about" style="color:inherit;margin-right:0.75rem">About</a><a href="/llms.txt" style="color:inherit;margin-right:0.75rem">llms.txt</a><a href="/feed.xml" style="color:inherit">RSS</a></nav>
+      </header>
+      <section>${itemsHtml}</section>
+    </main>`;
+}
+
+function buildEditionStaticBody(edition, matching) {
+  const itemsHtml = matching
+    .slice(0, 25)
+    .map((entry) => {
+      const slug = getPostUtcSlug(entry.event);
+      const publishedIso = toIsoDate(entry.event.created_at);
+      return `<article style="padding:0.9rem 0;border-top:1px solid rgba(255,255,255,0.1)">
+          <div style="font-size:0.75rem;opacity:0.7;margin-bottom:0.25rem"><strong>${escapeHtml(entry.category)}</strong> · <time datetime="${escapeAttribute(publishedIso)}">${escapeHtml(publishedIso)}</time></div>
+          <h2 style="font-size:1rem;margin:0 0 0.3rem"><a href="/posts/${escapeAttribute(slug)}" style="color:inherit;text-decoration:none">${escapeHtml(entry.itemTitle)}</a></h2>
+          <p style="font-size:0.875rem;opacity:0.8;margin:0">${escapeHtml(entry.summary)}</p>
+        </article>`;
+    })
+    .join('\n');
+
+  return `<main style="max-width:42rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.6">
+      <nav style="margin-bottom:1rem;font-size:0.85rem"><a href="/" style="color:#f59e0b;font-weight:700;text-decoration:none">CITADEL WIRE</a> · <a href="/about" style="color:inherit;opacity:0.8">About</a> · <a href="${escapeAttribute(edition.rssPath)}" style="color:inherit;opacity:0.8">RSS</a></nav>
+      <h1 style="font-size:1.65rem;font-weight:900;margin:0 0 0.4rem">${escapeHtml(edition.label)}</h1>
+      <p style="font-size:0.8rem;opacity:0.65;margin:0 0 0.6rem">${escapeHtml(edition.schedule)}</p>
+      <p style="margin:0 0 1.25rem;opacity:0.85">${escapeHtml(edition.description)}</p>
+      <section>${itemsHtml}</section>
+    </main>`;
+}
+
+function buildAboutStaticBody() {
+  const editionItems = EDITION_PAGES.map(
+    (ed) => `<li><a href="/${escapeAttribute(ed.slug)}" style="color:#f59e0b">${escapeHtml(ed.label)}</a> (${escapeHtml(ed.schedule)}) — ${escapeHtml(ed.description)}</li>`,
+  ).join('\n');
+
+  return `<main style="max-width:42rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65">
+      <nav style="margin-bottom:1rem;font-size:0.85rem"><a href="/" style="color:#f59e0b;font-weight:700;text-decoration:none">CITADEL WIRE</a> · <a href="/briefings" style="color:inherit;opacity:0.8">Briefings</a> · <a href="/donate" style="color:inherit;opacity:0.8">Donate</a></nav>
+      <h1 style="font-size:1.75rem;font-weight:900;margin:0 0 0.75rem">About CITADEL WIRE</h1>
+      <p>${escapeHtml(SITE_DESCRIPTION)} Curated by ODELL on dedicated hardware connected via Starlink, with zero ads, zero sponsors, and zero paywalls.</p>
+      <h2>Editions &amp; Publication Schedule</h2>
+      <ul>${editionItems}</ul>
+      <h2>Open Feeds &amp; AI Agent Access</h2>
+      <ul>
+        <li><a href="/llms.txt">LLMs.txt Directory</a></li>
+        <li><a href="/latest.md">Latest 48h Markdown</a></li>
+        <li><a href="/llms-full.txt">Full Agent Digest (Markdown)</a></li>
+        <li><a href="/feed.json">All Wires (JSON Feed 1.1)</a></li>
+        <li><a href="/feed/briefings.json">Briefings Only (JSON Feed 1.1)</a></li>
+        <li><a href="/feed.xml">All Wires (RSS 2.0)</a></li>
+        <li><a href="/news-sitemap.xml">Google News Sitemap</a></li>
+      </ul>
+    </main>`;
+}
+
+function buildDonateStaticBody() {
+  return `<main style="max-width:36rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65">
+      <nav style="margin-bottom:1rem;font-size:0.85rem"><a href="/" style="color:#f59e0b;font-weight:700;text-decoration:none">CITADEL WIRE</a> · <a href="/about" style="color:inherit;opacity:0.8">About</a></nav>
+      <h1 style="font-size:1.75rem;font-weight:900;margin:0 0 0.75rem">Support CITADEL WIRE</h1>
+      <p>Support independent, ad-free global news with Bitcoin Lightning, on-chain Bitcoin, Monero, or crypto. No ads, no sponsors, no paywalls.</p>
+    </main>`;
+}
+
 function buildPostHtml(entry, appHtml, hasPerPostOgImage = false) {
   const slug = getPostUtcSlug(entry.event);
   const ogImageUrl = hasPerPostOgImage
     ? `${SITE_URL}/posts/${slug}/og.png`
     : (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
+  const publishedIso = toIsoDate(entry.event.created_at);
+  const mdUrl = `${SITE_URL}/posts/${slug}/index.md`;
 
-  return withCanonicalMeta(
+  let html = withCanonicalMeta(
     applyPostMeta(appHtml, {
       title: `${entry.itemTitle} · CITADEL WIRE`,
       description: entry.summary,
@@ -1358,11 +1755,102 @@ function buildPostHtml(entry, appHtml, hasPerPostOgImage = false) {
       image: ogImageUrl,
       imageAlt: `${entry.itemTitle} — CITADEL WIRE`,
       ogType: 'article',
-      publishedTime: toIsoDate(entry.event.created_at),
+      publishedTime: publishedIso,
       section: entry.category,
     }),
     getPostCanonicalPath(entry.event),
   );
+
+  html = replaceOrInsertHeadTag(
+    html,
+    /<link rel="alternate" type="text\/markdown"[^>]*>/,
+    `<link rel="alternate" type="text/markdown" title="${escapeAttribute(entry.itemTitle)} (Markdown)" href="${escapeAttribute(mdUrl)}" />`,
+  );
+
+  html = injectPageJsonLd(html, {
+    '@context': 'https://schema.org',
+    '@type': 'NewsArticle',
+    headline: truncate(entry.itemTitle, 110),
+    description: entry.summary,
+    datePublished: publishedIso,
+    dateModified: publishedIso,
+    articleSection: entry.category,
+    inLanguage: 'en',
+    isAccessibleForFree: true,
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': entry.postUrl,
+    },
+    image: [ogImageUrl],
+    author: {
+      '@type': 'Organization',
+      name: 'CITADEL WIRE',
+      url: SITE_URL,
+    },
+    publisher: {
+      '@id': `${SITE_URL}/#organization`,
+    },
+  });
+
+  return injectRootStaticHtml(html, buildPostStaticBody(entry, slug));
+}
+
+function buildEditionHtml(edition, entries, appHtml) {
+  const matching = entries.filter((entry) => edition.types.has(entry.postType));
+  const editionUrl = `${SITE_URL}/${edition.slug}`;
+
+  let html = withCanonicalMeta(
+    applyPostMeta(appHtml, {
+      title: edition.title,
+      description: edition.description,
+      url: editionUrl,
+      image: existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE,
+      imageAlt: `${edition.label} — CITADEL WIRE`,
+      ogType: 'website',
+    }),
+    `/${edition.slug}`,
+  );
+
+  html = injectPageJsonLd(html, {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: `${edition.label} — CITADEL WIRE`,
+    description: edition.description,
+    url: editionUrl,
+    isPartOf: { '@id': `${SITE_URL}/#website` },
+    publisher: { '@id': `${SITE_URL}/#organization` },
+  });
+
+  return injectRootStaticHtml(html, buildEditionStaticBody(edition, matching));
+}
+
+function buildAboutHtml(appHtml) {
+  const aboutDescription =
+    'About CITADEL WIRE — an independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source software over Nostr, RSS, JSON Feed, and Markdown.';
+
+  let html = withCanonicalMeta(
+    applyPostMeta(appHtml, {
+      title: 'About CITADEL WIRE — Editorial Model, Schedule & Open Feeds',
+      description: aboutDescription,
+      url: `${SITE_URL}/about`,
+      image: existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE,
+      imageAlt: 'About CITADEL WIRE',
+      ogType: 'website',
+    }),
+    '/about',
+  );
+
+  html = injectPageJsonLd(html, {
+    '@context': 'https://schema.org',
+    '@type': 'AboutPage',
+    name: 'About CITADEL WIRE',
+    description: aboutDescription,
+    url: `${SITE_URL}/about`,
+    isPartOf: { '@id': `${SITE_URL}/#website` },
+    mainEntity: { '@id': `${SITE_URL}/#organization` },
+  });
+
+  return injectRootStaticHtml(html, buildAboutStaticBody());
 }
 
 function buildDonateHtml(appHtml) {
@@ -1370,7 +1858,7 @@ function buildDonateHtml(appHtml) {
     ? `${SITE_URL}/og-donate.png`
     : (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
 
-  return withCanonicalMeta(
+  const html = withCanonicalMeta(
     applyPostMeta(appHtml, {
       title: 'Support CITADEL WIRE',
       description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No ads, no sponsors, no paywalls.',
@@ -1381,11 +1869,13 @@ function buildDonateHtml(appHtml) {
     }),
     '/donate',
   );
+
+  return injectRootStaticHtml(html, buildDonateStaticBody());
 }
 
 function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
   const title = getMetaContent(previewHtml, /<title>(.*?)<\/title>/s) ?? 'CITADEL WIRE post · CITADEL WIRE';
-  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? 'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? SITE_DESCRIPTION;
   const url = getMetaContent(previewHtml, /<meta property="og:url" content="([^"]*)"\s*\/?>(?![\s\S]*<meta property="og:url")/) ?? `${SITE_URL}/posts/${slug}`;
   const hasOgPng = existsSync(resolve(PUBLIC_DIR, 'posts', slug, 'og.png'));
   const image = hasOgPng
@@ -1395,10 +1885,34 @@ function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
   const publishedTime = getMetaContent(previewHtml, /<meta property="article:published_time" content="([^"]*)"\s*\/?>/);
   const section = getMetaContent(previewHtml, /<meta property="article:section" content="([^"]*)"\s*\/?>/);
 
-  return withCanonicalMeta(
+  let html = withCanonicalMeta(
     applyPostMeta(appHtml, { title, description, url, image, imageAlt, ogType: 'article', publishedTime, section }),
     `/posts/${slug}`,
   );
+
+  if (existsSync(resolve(PUBLIC_DIR, 'posts', slug, 'index.md'))) {
+    html = replaceOrInsertHeadTag(
+      html,
+      /<link rel="alternate" type="text\/markdown"[^>]*>/,
+      `<link rel="alternate" type="text/markdown" title="${escapeAttribute(title)} (Markdown)" href="${SITE_URL}/posts/${slug}/index.md" />`,
+    );
+  }
+
+  const ldMatch = /<script type="application\/ld\+json" data-page-ld="true">([\s\S]*?)<\/script>/.exec(previewHtml);
+  if (ldMatch?.[0]) {
+    html = replaceOrInsertHeadTag(
+      html,
+      /<script type="application\/ld\+json" data-page-ld="true">[\s\S]*?<\/script>/,
+      ldMatch[0],
+    );
+  }
+
+  const cachedStaticBody = extractRootStaticHtml(previewHtml);
+  if (cachedStaticBody) {
+    html = injectRootStaticHtml(html, cachedStaticBody);
+  }
+
+  return html;
 }
 
 async function writeBrandOgImages() {
@@ -1465,9 +1979,21 @@ async function writePostPreviewPages(entries) {
     }
 
     writeFileSync(resolve(postDir, 'index.html'), buildPostHtml(entry, appHtml, hasOgImage), 'utf-8');
+    writeFileSync(resolve(postDir, 'index.md'), buildPostMarkdown(entry), 'utf-8');
   }
 
-  // Write dedicated /donate preview page as well
+  // Write dedicated edition landing pages (/briefings, /morning, /daily, /weekly, /forward, /editor, /code)
+  for (const edition of EDITION_PAGES) {
+    const editionDir = resolve(PUBLIC_DIR, edition.slug);
+    mkdirSync(editionDir, { recursive: true });
+    writeFileSync(resolve(editionDir, 'index.html'), buildEditionHtml(edition, entries, appHtml), 'utf-8');
+  }
+
+  // Write dedicated /about and /donate static preview pages
+  const aboutDir = resolve(PUBLIC_DIR, 'about');
+  mkdirSync(aboutDir, { recursive: true });
+  writeFileSync(resolve(aboutDir, 'index.html'), buildAboutHtml(appHtml), 'utf-8');
+
   const donateDir = resolve(PUBLIC_DIR, 'donate');
   mkdirSync(donateDir, { recursive: true });
   writeFileSync(resolve(donateDir, 'index.html'), buildDonateHtml(appHtml), 'utf-8');
@@ -1500,6 +2026,11 @@ function syncPublicFeedsToDist() {
     'podcasts.json',
     'polymarkets.json',
     'sitemap.xml',
+    'news-sitemap.xml',
+    'robots.txt',
+    'llms.txt',
+    'llms-full.txt',
+    'latest.md',
     'og-default.png',
     'og-donate.png',
     'boot-guard.js',
@@ -1522,20 +2053,46 @@ function syncPublicFeedsToDist() {
   }
 }
 
+function loadSnapshotPreparedEntries() {
+  const snapshotPath = resolve(PUBLIC_DIR, 'latest-feed.json');
+  if (!existsSync(snapshotPath)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(snapshotPath, 'utf-8'));
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(isValidSignedNostrEvent).map((event) => {
+      const postType = getPostType(event);
+      return {
+        event,
+        postType,
+        category: POST_TYPE_LABELS[postType] ?? 'MAIN WIRE',
+        itemTitle: getFeedItemTitle(event, postType),
+        summary: getFeedItemSummary(event, postType),
+        htmlContent: renderFeedContentHtml(event, postType),
+        postUrl: getPostUrl(event),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 function syncPostPreviewPagesToDist(entries = [], extraSlugs = []) {
   if (!existsSync(DIST_DIR)) return;
   const indexPath = resolve(DIST_DIR, 'index.html');
   if (!existsSync(indexPath)) return;
 
-  const appHtml = readFileSync(indexPath, 'utf-8');
+  const rawAppHtml = readFileSync(indexPath, 'utf-8');
+  const resolvedEntries = entries.length > 0 ? entries : loadSnapshotPreparedEntries();
   const postsDir = resolve(DIST_DIR, 'posts');
   rmSync(postsDir, { recursive: true, force: true });
   mkdirSync(postsDir, { recursive: true });
   const seenSlugs = new Set(extraSlugs);
+  const writtenSlugs = new Set();
 
   for (const entry of entries) {
     const slug = getPostUtcSlug(entry.event);
     seenSlugs.add(slug);
+    writtenSlugs.add(slug);
     const postDir = resolve(postsDir, slug);
     mkdirSync(postDir, { recursive: true });
     const publicOgPng = resolve(PUBLIC_DIR, 'posts', slug, 'og.png');
@@ -1543,10 +2100,12 @@ function syncPostPreviewPagesToDist(entries = [], extraSlugs = []) {
     if (hasOgPng) {
       copyFileSync(publicOgPng, resolve(postDir, 'og.png'));
     }
-    writeFileSync(resolve(postDir, 'index.html'), buildPostHtml(entry, appHtml, hasOgPng), 'utf-8');
+    writeFileSync(resolve(postDir, 'index.html'), buildPostHtml(entry, rawAppHtml, hasOgPng), 'utf-8');
+    writeFileSync(resolve(postDir, 'index.md'), buildPostMarkdown(entry), 'utf-8');
   }
 
   for (const slug of seenSlugs) {
+    if (writtenSlugs.has(slug)) continue;
     const publicPostPath = resolve(PUBLIC_DIR, 'posts', slug, 'index.html');
     if (!existsSync(publicPostPath)) continue;
     const postDir = resolve(postsDir, slug);
@@ -1555,14 +2114,38 @@ function syncPostPreviewPagesToDist(entries = [], extraSlugs = []) {
     if (existsSync(publicOgPng)) {
       copyFileSync(publicOgPng, resolve(postDir, 'og.png'));
     }
+    const publicMdPath = resolve(PUBLIC_DIR, 'posts', slug, 'index.md');
+    if (existsSync(publicMdPath)) {
+      copyFileSync(publicMdPath, resolve(postDir, 'index.md'));
+    }
     const previewHtml = readFileSync(publicPostPath, 'utf-8');
-    writeFileSync(resolve(postDir, 'index.html'), buildPostHtmlFromPreview(slug, previewHtml, appHtml), 'utf-8');
+    writeFileSync(resolve(postDir, 'index.html'), buildPostHtmlFromPreview(slug, previewHtml, rawAppHtml), 'utf-8');
   }
 
-  // Sync /donate static OG HTML page into dist/donate/index.html
+  // Sync edition static HTML pages (/briefings, /morning, /daily, /weekly, /forward, /editor, /code)
+  for (const edition of EDITION_PAGES) {
+    const distEditionDir = resolve(DIST_DIR, edition.slug);
+    mkdirSync(distEditionDir, { recursive: true });
+    writeFileSync(
+      resolve(distEditionDir, 'index.html'),
+      buildEditionHtml(edition, resolvedEntries, rawAppHtml),
+      'utf-8',
+    );
+  }
+
+  // Sync /about and /donate static HTML pages
+  const distAboutDir = resolve(DIST_DIR, 'about');
+  mkdirSync(distAboutDir, { recursive: true });
+  writeFileSync(resolve(distAboutDir, 'index.html'), buildAboutHtml(rawAppHtml), 'utf-8');
+
   const distDonateDir = resolve(DIST_DIR, 'donate');
   mkdirSync(distDonateDir, { recursive: true });
-  writeFileSync(resolve(distDonateDir, 'index.html'), buildDonateHtml(appHtml), 'utf-8');
+  writeFileSync(resolve(distDonateDir, 'index.html'), buildDonateHtml(rawAppHtml), 'utf-8');
+
+  // Pre-render latest headlines inside dist/index.html #root for search crawlers & non-JS fetchers
+  if (resolvedEntries.length > 0) {
+    writeFileSync(indexPath, injectRootStaticHtml(rawAppHtml, buildHomeStaticBody(resolvedEntries)), 'utf-8');
+  }
 }
 
 async function main() {
@@ -1651,7 +2234,13 @@ async function main() {
 
   writeLatestFeedSnapshot(posts);
   writeFileSync(resolve(PUBLIC_DIR, 'sitemap.xml'), buildSitemapXml(preparedEntries), 'utf-8');
-  console.log(`Wrote public/sitemap.xml (${preparedEntries.length + 2} URLs)`);
+  console.log(`Wrote public/sitemap.xml (${preparedEntries.length + EDITION_PAGES.length + 3} URLs)`);
+
+  writeFileSync(resolve(PUBLIC_DIR, 'news-sitemap.xml'), buildNewsSitemapXml(preparedEntries), 'utf-8');
+  writeFileSync(resolve(PUBLIC_DIR, 'llms.txt'), buildLlmsTxt(preparedEntries), 'utf-8');
+  writeFileSync(resolve(PUBLIC_DIR, 'latest.md'), buildLatestMarkdown(preparedEntries), 'utf-8');
+  writeFileSync(resolve(PUBLIC_DIR, 'llms-full.txt'), buildLlmsFullTxt(preparedEntries), 'utf-8');
+  console.log('Wrote public/news-sitemap.xml, public/llms.txt, public/latest.md, and public/llms-full.txt');
 
   const existingSlugs = getExistingPostSlugs();
   const generatedSlugs = await writePostPreviewPages(preparedEntries);

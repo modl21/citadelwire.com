@@ -32,6 +32,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useSavedWires } from '@/hooks/useSavedWires';
 import { fetchArchiveIndex, fetchArchiveSearchIndex, type ArchiveSearchEntry } from '@/lib/archiveClient';
 import { useChartSlots, useSharedChartSpan } from '@/lib/chartUtils';
+import { EDITION_BY_SLUG, EDITIONS, type EditionSlug } from '@/lib/editions';
 
 const BTCSidebarCharts = lazy(() =>
   import('@/components/SidebarCharts').then((module) => ({ default: module.BTCSidebarCharts })),
@@ -521,7 +522,12 @@ function PostSkeleton() {
   );
 }
 
-const Index = () => {
+interface IndexProps {
+  editionSlug?: EditionSlug;
+}
+
+const Index = ({ editionSlug }: IndexProps = {}) => {
+  const activeEdition = editionSlug ? EDITION_BY_SLUG[editionSlug] : null;
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     data: posts,
@@ -531,8 +537,9 @@ const Index = () => {
   } = useCitadelFeed();
   const { savedIds, savedCount, toggleSaved } = useSavedWires();
 
-  // Initialize filters from URL (?only=morning, ?only=editor-wire, ?saved=1, ?q=...) with localStorage fallback
+  // Initialize filters from edition route or URL (?only=morning, ?saved=1, ?q=...) with localStorage fallback
   const [visiblePostTypes, setVisiblePostTypes] = useState<Set<PostType>>(() => {
+    if (activeEdition) return new Set(activeEdition.postTypes);
     const onlyParam = searchParams.get('only');
     if (onlyParam) {
       const requested = onlyParam
@@ -543,6 +550,16 @@ const Index = () => {
     }
     return getStoredVisiblePostTypes();
   });
+
+  // Sync visible post types when navigating between / and /<edition> routes
+  useEffect(() => {
+    if (activeEdition) {
+      setSavedOnly(false);
+      setVisiblePostTypes(new Set(activeEdition.postTypes));
+    } else if (!searchParams.get('only')) {
+      setVisiblePostTypes(getStoredVisiblePostTypes());
+    }
+  }, [activeEdition, searchParams]);
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const [, setSharedSpanIdx] = useSharedChartSpan();
@@ -715,9 +732,13 @@ const Index = () => {
     const next = new URLSearchParams();
     const trimmedSearch = searchQuery.trim();
     if (trimmedSearch) next.set('q', trimmedSearch);
+    const matchesEditionDefault =
+      activeEdition !== null &&
+      visiblePostTypes.size === activeEdition.postTypes.length &&
+      activeEdition.postTypes.every((type) => visiblePostTypes.has(type));
     if (savedOnly) {
       next.set('saved', '1');
-    } else if (!isAllPostTypesActive(visiblePostTypes) && visiblePostTypes.size > 0) {
+    } else if (!matchesEditionDefault && !isAllPostTypesActive(visiblePostTypes) && visiblePostTypes.size > 0) {
       const slugs = Array.from(visiblePostTypes).map((type) => POST_TYPE_TO_URL_SLUG[type] ?? type);
       next.set('only', slugs.join(','));
     }
@@ -726,7 +747,7 @@ const Index = () => {
     if (nextStr !== curStr) {
       setSearchParams(next, { replace: true });
     }
-  }, [searchQuery, visiblePostTypes, savedOnly, searchParams, setSearchParams]);
+  }, [activeEdition, searchQuery, visiblePostTypes, savedOnly, searchParams, setSearchParams]);
 
   // Reset rendered batch & keyboard selection when filter/search changes
   useEffect(() => {
@@ -852,7 +873,8 @@ const Index = () => {
     setSavedOnly(false);
     setVisiblePostTypes(all);
     saveStoredVisiblePostTypes(all);
-  }, []);
+    if (activeEdition) navigate('/');
+  }, [activeEdition, navigate]);
 
   const hasCustomFilter = savedOnly || !isAllPostTypesActive(visiblePostTypes);
 
@@ -902,21 +924,29 @@ const Index = () => {
     return `${visiblePostTypes.size}/${POST_TYPE_FILTERS.length}`;
   }, [savedOnly, visiblePostTypes]);
 
-  const siteDescription =
-    'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+  const siteTitle = activeEdition
+    ? activeEdition.pageTitle
+    : 'CITADEL WIRE — Independent Global News, Markets & Bitcoin';
+  const siteDescription = activeEdition
+    ? activeEdition.description
+    : 'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+  const siteUrl = activeEdition
+    ? `https://citadelwire.com${activeEdition.path}`
+    : 'https://citadelwire.com';
 
   useSeoMeta({
-    title: 'CITADEL WIRE — Independent Global News, Markets & Bitcoin',
+    title: siteTitle,
     description: siteDescription,
     ogSiteName: 'CITADEL WIRE',
-    ogTitle: 'CITADEL WIRE — Independent Global News, Markets & Bitcoin',
+    ogTitle: siteTitle,
     ogDescription: siteDescription,
+    ogUrl: siteUrl,
     ogImage: 'https://citadelwire.com/og-default.png',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
     twitterCard: 'summary_large_image',
-    twitterTitle: 'CITADEL WIRE — Independent Global News, Markets & Bitcoin',
+    twitterTitle: siteTitle,
     twitterDescription: siteDescription,
     twitterImage: 'https://citadelwire.com/og-default.png',
   });
@@ -994,6 +1024,42 @@ const Index = () => {
 
           {/* Feed */}
           <main>
+            {activeEdition && (
+              <section className="border-b border-border/40 bg-muted/15 px-4 sm:px-6 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider leading-none ${activeEdition.badgeClassName}`}
+                    >
+                      {activeEdition.label}
+                    </span>
+                    <span className="font-mono text-[10.5px] text-muted-foreground/75">
+                      {activeEdition.schedule}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <a
+                      href={activeEdition.rssPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-muted-foreground hover:text-amber-400 transition-colors"
+                    >
+                      RSS
+                    </a>
+                    <span className="text-muted-foreground/30">·</span>
+                    <Link
+                      to="/"
+                      className="font-semibold text-amber-500 dark:text-amber-400 hover:underline"
+                    >
+                      All Wires
+                    </Link>
+                  </div>
+                </div>
+                <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
+                  {activeEdition.description}
+                </p>
+              </section>
+            )}
             {(() => {
               const filterMenuBody = (
                 <div className="min-w-0 space-y-1.5">
@@ -1478,7 +1544,38 @@ const Index = () => {
           </main>
 
           {/* Footer — extra bottom padding so content clears the floating mini audio player */}
-          <footer className="px-4 sm:px-6 pt-8 pb-20 mt-4 border-t border-border/20">
+          <footer className="px-4 sm:px-6 pt-7 pb-20 mt-4 border-t border-border/20 space-y-3">
+            <nav
+              aria-label="CITADEL WIRE editions and feeds"
+              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] font-medium text-muted-foreground/60"
+            >
+              {EDITIONS.map((edition) => (
+                <Link
+                  key={edition.slug}
+                  to={edition.path}
+                  className={
+                    activeEdition?.slug === edition.slug
+                      ? 'text-foreground font-semibold'
+                      : 'hover:text-foreground transition-colors'
+                  }
+                >
+                  {edition.shortLabel}
+                </Link>
+              ))}
+              <span className="text-muted-foreground/25" aria-hidden="true">·</span>
+              <Link to="/about" className="hover:text-foreground transition-colors">
+                About
+              </Link>
+              <a href="/llms.txt" className="hover:text-foreground transition-colors">
+                llms.txt
+              </a>
+              <a href="/latest.md" className="hover:text-foreground transition-colors">
+                Markdown
+              </a>
+              <a href="/feed.xml" className="hover:text-foreground transition-colors">
+                RSS
+              </a>
+            </nav>
             <p className="text-[11px] text-muted-foreground/30 text-center">
               Vibed with{' '}
               <a

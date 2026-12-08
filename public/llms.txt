@@ -1,0 +1,39 @@
+# CITADEL WIRE
+
+> Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.
+
+CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, and Markdown. There are no ads, no sponsors, and no paywalls.
+
+## Live & Machine-Readable Feeds
+
+- [Latest Wires (Markdown)](https://citadelwire.com/latest.md): Latest 48 hours of dispatches and briefings in clean Markdown for single-request ingestion.
+- [Full Agent Digest](https://citadelwire.com/llms-full.txt): Extended Markdown digest of recent briefings, editor picks, and headlines.
+- [All Wires (JSON Feed 1.1)](https://citadelwire.com/feed.json): Structured JSON feed of the latest 100 wires across all editions.
+- [Briefings Only (JSON Feed 1.1)](https://citadelwire.com/feed/briefings.json): Morning, Daily, Weekly, Forward, and Editor wires without hourly updates.
+- [All Wires (RSS 2.0)](https://citadelwire.com/feed.xml): Full RSS firehose.
+- [Briefings Only (RSS 2.0)](https://citadelwire.com/feed/briefings.xml): High-signal briefings RSS.
+- [Signed Nostr Snapshot](https://citadelwire.com/latest-feed.json): Latest 100 signed Nostr kind:1 events.
+- [Archive Search Index](https://citadelwire.com/archive/search-index.json): Searchable index across the full historical archive.
+- [Live Markets Snapshot](https://citadelwire.com/markets.json): BTC, Gold, Brent Oil, S&P 500, US 10Y yield, and Bitcoin block height.
+
+## Editions & Publication Schedule
+
+- [All Wires (Live Terminal)](https://citadelwire.com/): Full live wire with hourly Main Wire updates from 120+ global sources.
+- [Briefings Hub](https://citadelwire.com/briefings): Morning, Daily, Weekly, Forward, and Editor wires without hourly noise.
+- [Morning Wire](https://citadelwire.com/morning): Tue–Sun at 12:30 UTC (weekend editions cover 24/7 crypto tape, geopolitics, diplomatic deadlines, and Sunday futures).
+- [Daily Wire](https://citadelwire.com/daily): Daily at 21:30 UTC synthesizing the day's top global stories and market moves.
+- [Weekly Wire](https://citadelwire.com/weekly): Fridays at 21:45 UTC recapping the week in geopolitics and global markets.
+- [Forward Wire](https://citadelwire.com/forward): Mondays at 11:15 UTC with the week-ahead macro calendar, central bank decisions, and watchlists.
+- [Editor Wire](https://citadelwire.com/editor): Hand-picked breaking stories and deep analysis selected by the editor.
+- [Code Wire](https://citadelwire.com/code): Notable open-source software releases across 400+ tracked repositories.
+
+## Individual Post Markdown
+
+Every wire post at `https://citadelwire.com/posts/<slug>` also has a raw Markdown mirror at `https://citadelwire.com/posts/<slug>/index.md` with YAML frontmatter.
+
+## Site Info
+
+- [About CITADEL WIRE](https://citadelwire.com/about): Editorial mission, schedule, Nostr identity, and infrastructure details.
+- [Support / Donate](https://citadelwire.com/donate): Reader-funded via Bitcoin Lightning, on-chain BTC, and Monero.
+- [Nostr Identity](https://primal.net/wire): `wire@primal.net` (pubkey `01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d5860430bcb97c`).
+- [Sitemap](https://citadelwire.com/sitemap.xml) & [Google News Sitemap](https://citadelwire.com/news-sitemap.xml).

@@ -1,4 +1,26 @@
+# CITADEL WIRE — Search Engine & AI Agent Discovery Policy
+# Machine-readable guide for AI agents: https://citadelwire.com/llms.txt
+
 User-agent: *
 Allow: /
 
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
 Sitemap: https://citadelwire.com/sitemap.xml
+Sitemap: https://citadelwire.com/news-sitemap.xml
