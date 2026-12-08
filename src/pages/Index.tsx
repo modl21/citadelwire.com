@@ -24,6 +24,7 @@ import { WireSchedule } from '@/components/WireSchedule';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useTheme } from '@/hooks/useTheme';
 import { useIsMobile, useMediaQuery } from '@/hooks/useIsMobile';
@@ -163,25 +164,92 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
   );
 });
 
+function formatCompactVisitors(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(2)}M`;
+  if (count >= 10_000) return `${(count / 1_000).toFixed(1)}K`;
+  return count.toLocaleString('en-US');
+}
+
 /** Isolated so page-view fetches/updates never re-render the feed or header siblings. */
 const VisitorCounter = memo(function VisitorCounter() {
-  const { count: pageViews, isLoading: isPageViewsLoading } = usePageViewCount(
-    HOME_PAGE_VIEW_ID,
-    typeof window === 'undefined' ? 'https://wire.shakespeare.wtf/' : window.location.href,
-  );
+  const {
+    count: pageViews,
+    activeReaders30m,
+    visitsPerHour,
+    isLoading: isPageViewsLoading,
+  } = usePageViewCount(HOME_PAGE_VIEW_ID, 'https://citadelwire.com/');
+
+  const formattedExact = pageViews.toLocaleString('en-US');
+  const formattedMobile = formatCompactVisitors(pageViews);
 
   return (
-    <div
-      className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full border border-border/50 bg-muted/30 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-muted-foreground/80"
-      title="Visitors"
-      aria-label={`Visitors ${pageViews.toLocaleString('en-US')}`}
-    >
-      <Eye className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-400" />
-      <span className="hidden sm:inline">Visitors</span>
-      <span className="tabular-nums text-foreground/90">
-        {isPageViewsLoading ? '…' : pageViews.toLocaleString('en-US')}
-      </span>
-    </div>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full border border-border/50 bg-muted/30 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-muted-foreground/80 transition-colors hover:border-sky-400/40 hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/40 touch-manipulation"
+          title="Desk activity & visitors"
+          aria-label={`Visitors ${formattedExact}`}
+        >
+          <Eye className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-400 shrink-0" />
+          <span className="hidden sm:inline">Visitors</span>
+          <span className="tabular-nums text-foreground/90 font-semibold">
+            {isPageViewsLoading ? (
+              '…'
+            ) : (
+              <>
+                <span className="sm:hidden">{formattedMobile}</span>
+                <span className="hidden sm:inline">{formattedExact}</span>
+              </>
+            )}
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        sideOffset={8}
+        className="w-56 rounded-xl border-border/60 bg-background/95 p-3 shadow-xl backdrop-blur-md"
+      >
+        <div className="flex items-center justify-between pb-2 border-b border-border/40">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
+            Desk Activity
+          </span>
+          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Live
+          </span>
+        </div>
+
+        <div className="mt-2.5 space-y-2 text-xs">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-muted-foreground/75">Total Visits</span>
+            <span className="font-bold tabular-nums text-foreground">
+              {isPageViewsLoading ? '—' : formattedExact}
+            </span>
+          </div>
+
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-muted-foreground/75">Active (30m)</span>
+            <span className="font-bold tabular-nums text-emerald-400">
+              {isPageViewsLoading ? '—' : activeReaders30m.toLocaleString('en-US')}
+            </span>
+          </div>
+
+          {visitsPerHour !== null && (
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-muted-foreground/75">Current Pace</span>
+              <span className="font-bold tabular-nums text-sky-400">
+                ~{visitsPerHour.toLocaleString('en-US')}/hr
+              </span>
+            </div>
+          )}
+        </div>
+
+        <p className="mt-2.5 pt-2 border-t border-border/30 text-[9.5px] text-muted-foreground/55 leading-snug">
+          Privacy-preserving counter · deduplicated per 30m · no cookies or tracking
+        </p>
+      </PopoverContent>
+    </Popover>
   );
 });
 
