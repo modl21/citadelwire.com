@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 // ── Global Market Sessions (DST-aware via Intl.DateTimeFormat) ───────────────
 
 interface SessionDef {
-  id: 'TKY' | 'LON' | 'NYC';
+  id: 'SYD' | 'TKY' | 'HKG' | 'IND' | 'DXB' | 'JNB' | 'LON' | 'NYC';
   shortLabel: string;
   city: string;
   exchange: string;
@@ -19,7 +19,17 @@ interface SessionDef {
   closeMinute: number; // minutes from local midnight
 }
 
+// Ordered East -> West around the globe so liquidity tracks the sun across all major regions.
 const MARKET_SESSIONS: SessionDef[] = [
+  {
+    id: 'SYD',
+    shortLabel: 'SYD',
+    city: 'Sydney',
+    exchange: 'ASX',
+    timeZone: 'Australia/Sydney',
+    openMinute: 10 * 60,       // 10:00 AEST/AEDT
+    closeMinute: 16 * 60,      // 16:00 AEST/AEDT
+  },
   {
     id: 'TKY',
     shortLabel: 'TKY',
@@ -28,6 +38,42 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Asia/Tokyo',
     openMinute: 9 * 60,        // 09:00 JST
     closeMinute: 15 * 60 + 30, // 15:30 JST
+  },
+  {
+    id: 'HKG',
+    shortLabel: 'HKG',
+    city: 'Hong Kong',
+    exchange: 'HKEX',
+    timeZone: 'Asia/Hong_Kong',
+    openMinute: 9 * 60 + 30,   // 09:30 HKT
+    closeMinute: 16 * 60,      // 16:00 HKT
+  },
+  {
+    id: 'IND',
+    shortLabel: 'IND',
+    city: 'Mumbai',
+    exchange: 'NSE / BSE',
+    timeZone: 'Asia/Kolkata',
+    openMinute: 9 * 60 + 15,   // 09:15 IST
+    closeMinute: 15 * 60 + 30, // 15:30 IST
+  },
+  {
+    id: 'DXB',
+    shortLabel: 'DXB',
+    city: 'Dubai',
+    exchange: 'DFM',
+    timeZone: 'Asia/Dubai',
+    openMinute: 10 * 60,       // 10:00 GST (Mon-Fri)
+    closeMinute: 15 * 60,      // 15:00 GST
+  },
+  {
+    id: 'JNB',
+    shortLabel: 'JNB',
+    city: 'Johannesburg',
+    exchange: 'JSE',
+    timeZone: 'Africa/Johannesburg',
+    openMinute: 9 * 60,        // 09:00 SAST
+    closeMinute: 17 * 60,      // 17:00 SAST
   },
   {
     id: 'LON',
@@ -396,7 +442,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 sm:gap-2 rounded px-1 -mx-1 py-0.5 hover:bg-muted/40 transition-colors touch-manipulation shrink-0"
+                className="inline-flex items-center gap-1.5 rounded px-1 -mx-1 py-0.5 hover:bg-muted/40 transition-colors touch-manipulation shrink-0"
                 title="Global equity desk hours (click for local times & open/close countdowns)"
                 aria-label="Global market sessions"
               >
@@ -404,7 +450,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
                   <span
                     key={s.def.id}
                     className={cn(
-                      'inline-flex items-center gap-1 font-mono text-[9px] sm:text-[9.5px] font-bold tracking-wide',
+                      'inline-flex items-center gap-0.5 sm:gap-1 font-mono text-[8.5px] sm:text-[9px] font-bold tracking-wide',
                       s.isOpen ? 'text-foreground/95' : 'text-muted-foreground/45',
                     )}
                   >
@@ -431,7 +477,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
                 </span>
                 <span className="font-mono text-[9.5px] text-muted-foreground/60">{utcShort}</span>
               </div>
-              <div className="mt-2 space-y-2 text-[11px]">
+              <div className="mt-2 max-h-[60dvh] overflow-y-auto space-y-2 text-[11px] scrollbar-none">
                 {sessions.map((s) => (
                   <div key={s.def.id} className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
