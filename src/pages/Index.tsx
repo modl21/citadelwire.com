@@ -334,17 +334,38 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
         >
           Join our SimpleX channel
         </a>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="ml-auto inline-flex shrink-0 items-center justify-center rounded-full p-1 text-muted-foreground/55 hover:bg-muted/60 hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40 touch-manipulation"
-          title="Refresh"
-          aria-label="Refresh"
-        >
-          <RefreshCw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-        </button>
       </div>
     </div>
+  );
+});
+
+/** Live status badge that also doubles as a 1-click force-refresh button. */
+const LiveRefreshButton = memo(function LiveRefreshButton() {
+  const [refreshing, setRefreshing] = useState(false);
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setRefreshing(true);
+        window.location.reload();
+      }}
+      className="group inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 sm:px-2.5 py-1 text-[11px] font-semibold text-emerald-400 transition-colors hover:border-emerald-400/55 hover:bg-emerald-500/20 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 cursor-pointer touch-manipulation"
+      title="Auto-refresh enabled — click to force refresh now"
+      aria-label="Live auto-refresh enabled — click to force refresh"
+    >
+      {refreshing ? (
+        <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+      ) : (
+        <>
+          <Radio className="h-3.5 w-3.5 animate-pulse shrink-0 group-hover:hidden" />
+          <RefreshCw className="h-3.5 w-3.5 shrink-0 hidden group-hover:inline-block" />
+        </>
+      )}
+      <span className="hidden sm:inline">Live</span>
+      <span className="hidden md:inline text-emerald-300/80 group-hover:hidden">Auto-refresh</span>
+      <span className="hidden md:group-hover:inline text-emerald-200">Force refresh</span>
+    </button>
   );
 });
 
@@ -925,15 +946,7 @@ const Index = () => {
               <BrandIdentity />
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <VisitorCounter />
-                <div
-                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 sm:px-2.5 py-1 text-[11px] font-semibold text-emerald-400"
-                  title="Auto refresh is enabled. New CITADEL WIRE posts appear automatically without interrupting playback."
-                  aria-label="Auto refresh enabled"
-                >
-                  <Radio className="h-3.5 w-3.5 animate-pulse" />
-                  <span className="hidden sm:inline">Live</span>
-                  <span className="hidden md:inline text-emerald-300/80">Auto-refresh</span>
-                </div>
+                <LiveRefreshButton />
                 <RssButton />
                 <ThemeToggleButton />
                 <DonateButton />
