@@ -3,14 +3,21 @@ import { type NostrEvent } from '@nostrify/nostrify';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow, format } from 'date-fns';
-import { ArrowUpRight, Bookmark, Check, ChevronDown, ImageDown, Link2, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ChevronDown, ImageDown, Link2, Loader2, Zap } from 'lucide-react';
+import { openDonateModal } from '@/components/DonateButton';
 import { NoteContent } from '@/components/NoteContent';
 import { useToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 import { CITADEL_FEED_RELAYS, getPostType, type PostType } from '@/hooks/useCitadelFeed';
 import { encodePostPath, getPostIdPrefix, getPostUtcSlug } from '@/lib/nostrPost';
 import { downloadPostScreenshot } from '@/lib/postScreenshot';
-import { estimateReadMinutes, extractWireHeadlines, extractWireMetaHeader } from '@/lib/wireFormatting';
+import {
+  estimateReadMinutes,
+  extractDonationTapeSummary,
+  extractWireHeadlines,
+  extractWireMetaHeader,
+  isDonationPost,
+} from '@/lib/wireFormatting';
 
 const SITE_URL = 'https://citadelwire.com';
 
@@ -138,19 +145,39 @@ export const PostCard = memo(function PostCard({
   const postPath = encodePostPath(event);
   const canonicalUrl = `${SITE_URL}${postPath}`;
   const postType = providedPostType ?? getPostType(event);
+  const isDonation = useMemo(
+    () => postType === 'standard' && isDonationPost(event),
+    [postType, event],
+  );
   const postTypeClassName = POST_TYPE_STYLES[postType];
-  const badgeClassName = POST_TYPE_BADGE_STYLES[postType];
-  const cardAccentClassName = POST_TYPE_CARD_ACCENT[postType];
+  const badgeClassName = isDonation
+    ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+    : POST_TYPE_BADGE_STYLES[postType];
+  const cardAccentClassName = isDonation
+    ? 'border-l-2 border-l-amber-400/80 bg-amber-500/[0.045]'
+    : POST_TYPE_CARD_ACCENT[postType];
 
   const metaHeader = useMemo(() => extractWireMetaHeader(event.content), [event.content]);
   const readMinutes = useMemo(() => estimateReadMinutes(event.content), [event.content]);
+  const donationSummary = useMemo(
+    () => (density === 'tape' && isDonation ? extractDonationTapeSummary(event.content) : null),
+    [density, isDonation, event.content],
+  );
   const tapeHeadlines = useMemo(
     () =>
-      density === 'tape'
+      density === 'tape' && !isDonation
         ? extractWireHeadlines(event.content, postType === 'editor-wire' || postType === 'code-wire')
         : [],
-    [density, event.content, postType],
+    [density, isDonation, event.content, postType],
   );
+
+  const handleDonateClick = (donateEvent: React.MouseEvent<HTMLButtonElement>) => {
+    donateEvent.preventDefault();
+    donateEvent.stopPropagation();
+    if (!openDonateModal()) {
+      navigate('/donate');
+    }
+  };
 
   const handleCopyLink = async (copyEvent: React.MouseEvent<HTMLButtonElement>) => {
     copyEvent.preventDefault();
@@ -238,11 +265,12 @@ export const PostCard = memo(function PostCard({
             </span>
             <span
               className={cn(
-                'inline-flex shrink-0 items-center rounded border px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider leading-tight',
+                'inline-flex shrink-0 items-center gap-0.5 rounded border px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider leading-tight',
                 badgeClassName,
               )}
             >
-              {getPostTypeShortLabel(postType)}
+              {isDonation && <Zap className="h-2.5 w-2.5 shrink-0" />}
+              <span>{isDonation ? 'SUPPORT' : getPostTypeShortLabel(postType)}</span>
             </span>
             <RelativeTimestamp timestamp={event.created_at} title={absolute} />
           </div>
@@ -287,21 +315,59 @@ export const PostCard = memo(function PostCard({
           </div>
         </div>
 
-        {/* Collapsed: dense headline-only tape stack */}
+        {/* Collapsed: bespoke house-support callout for donation posts, or dense headline stack */}
         {!tapeExpanded ? (
-          <ul className="space-y-1">
-            {tapeHeadlines.map((headline, idx) => (
-              <li
-                key={idx}
-                className="flex items-baseline gap-1.5 text-[12.5px] sm:text-[13px] font-semibold text-foreground/95 leading-snug"
+          donationSummary ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 pt-0.5">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="text-[12.5px] sm:text-[13px] font-semibold text-foreground/95 leading-snug break-words">
+                  {donationSummary.headline}
+                </p>
+                {donationSummary.models.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] leading-tight">
+                    <span className="mr-0.5 font-bold uppercase tracking-wider text-amber-600/80 dark:text-amber-400/75">
+                      Stack
+                    </span>
+                    {donationSummary.models.map((model) => (
+                      <span
+                        key={model}
+                        className="rounded border border-border/50 bg-muted/45 px-1.5 py-px font-mono text-[9.5px] font-medium text-muted-foreground/90"
+                      >
+                        {model}
+                      </span>
+                    ))}
+                  </div>
+                ) : donationSummary.subline ? (
+                  <p className="text-[11px] text-muted-foreground/75 leading-snug line-clamp-1">
+                    {donationSummary.subline}
+                  </p>
+                ) : null}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDonateClick}
+                className="inline-flex items-center justify-center gap-1 self-start sm:self-center shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-600 dark:text-amber-300 hover:bg-amber-500/25 hover:border-amber-400/60 transition-colors touch-manipulation"
               >
-                {tapeHeadlines.length > 1 && (
-                  <span className="text-amber-500/60 text-[10px] shrink-0 select-none">▪</span>
-                )}
-                <span className="min-w-0 break-words">{headline}</span>
-              </li>
-            ))}
-          </ul>
+                <Zap className="h-3 w-3 shrink-0" />
+                <span>Donate</span>
+              </button>
+            </div>
+          ) : (
+            <ul className="space-y-1">
+              {tapeHeadlines.map((headline, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-baseline gap-1.5 text-[12.5px] sm:text-[13px] font-semibold text-foreground/95 leading-snug"
+                >
+                  {tapeHeadlines.length > 1 && (
+                    <span className="text-amber-500/60 text-[10px] shrink-0 select-none">▪</span>
+                  )}
+                  <span className="min-w-0 break-words">{headline}</span>
+                </li>
+              ))}
+            </ul>
+          )
         ) : (
           /* Expanded inline view: full market snapshot + bullets + quick actions */
           <div className="mt-2 pt-2 border-t border-border/30">
@@ -338,6 +404,16 @@ export const PostCard = memo(function PostCard({
                 {absolute}{readMinutes > 1 ? ` · ${readMinutes} min read` : ''}
               </span>
               <div className="flex items-center gap-1.5">
+                {isDonation && (
+                  <button
+                    type="button"
+                    onClick={handleDonateClick}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-600 dark:text-amber-300 hover:bg-amber-500/25 transition-colors"
+                  >
+                    <Zap className="h-3 w-3 shrink-0" />
+                    <span>Donate</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={(e) => void handleCopyLink(e)}
@@ -396,11 +472,12 @@ export const PostCard = memo(function PostCard({
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span
             className={cn(
-              'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider leading-none',
+              'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider leading-none',
               badgeClassName,
             )}
           >
-            {getPostTypeLabel(postType)}
+            {isDonation && <Zap className="h-2.5 w-2.5 shrink-0" />}
+            <span>{isDonation ? 'SUPPORT' : getPostTypeLabel(postType)}</span>
           </span>
           <RelativeTimestamp timestamp={event.created_at} title={absolute} />
           {metaHeader.blockHeight && (

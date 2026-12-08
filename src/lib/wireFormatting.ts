@@ -310,3 +310,127 @@ export function extractWireHeadlines(content: string, isSingleHeadline = false):
   if (headlines.length > 0) return headlines;
   return [getWirePreviewHeadline(content)];
 }
+
+// ── Donation / House Support Post Detection & Tape Summary ───────────────────
+
+export interface DonationTapeSummary {
+  /** Primary donation ask sentence for the collapsed Tape view. */
+  headline: string;
+  /** Optional second sentence / context line when no model list is present. */
+  subline: string | null;
+  /** Deduplicated model identifiers extracted from a "Models behind Citadel Wire" section. */
+  models: string[];
+}
+
+const DONATION_TAG_SET = new Set(['donate', 'donation', 'support', 'supporter']);
+const DONATION_URL_RE = /(?:https?:\/\/)?(?:www\.)?citadelwire\.com\/donate\b/i;
+const DONATION_LEAD_RE =
+  /(?:citadel\s+wire\b.{0,80}\b(?:donat(?:e|ing|ions?)|support(?:ing)?)|(?:donat(?:e|ing|ions?)|support(?:ing)?)\b.{0,80}\bcitadel\s+wire)/i;
+
+/**
+ * Detect Citadel Wire donation / infrastructure-support house notices so they
+ * can be styled cleanly instead of being misread as bulleted news headlines.
+ */
+export function isDonationPost(event: { content: string; tags: string[][] }): boolean {
+  for (const tag of event.tags) {
+    const val = tag[1]?.toLowerCase();
+    if (val && DONATION_TAG_SET.has(val)) return true;
+  }
+
+  if (DONATION_URL_RE.test(event.content)) return true;
+
+  const firstLine = event.content
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (firstLine && !/^[-•–]\s+/.test(firstLine) && DONATION_LEAD_RE.test(firstLine)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Extract a concise ask headline, optional subline, and unique model stack
+ * from a Citadel Wire donation post for compact Terminal Tape rendering.
+ */
+export function extractDonationTapeSummary(content: string): DonationTapeSummary {
+  const { bodyContent } = extractWireMetaHeader(content);
+  const lines = bodyContent.split('\n');
+
+  // 1. Collect opening prose paragraph before bullets / section headings / URLs
+  const leadParts: string[] = [];
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (leadParts.length > 0) break;
+      continue;
+    }
+    if (/^(?:[-•–]\s+|\d+[.)]\s+)/.test(trimmed)) break;
+    if (/^https?:\/\/\S+$/i.test(trimmed)) continue;
+    if (/^models\b/i.test(trimmed) && leadParts.length > 0) break;
+    leadParts.push(trimmed.replace(/\*\*(.+?)\*\*/g, '$1'));
+  }
+
+  const leadParagraph = leadParts.join(' ').replace(/\s+/g, ' ').trim();
+  let headline = 'Support CITADEL WIRE infrastructure & independent coverage.';
+  let subline: string | null = null;
+
+  if (leadParagraph) {
+    const sentences = leadParagraph.split(/(?<=[.!?])\s+/).filter(Boolean);
+    headline = sentences[0] ?? leadParagraph;
+    if (sentences.length > 1) {
+      subline = sentences.slice(1).join(' ');
+    }
+  }
+
+  // 2. Extract unique model slugs from any "Models..." bullet section
+  const models: string[] = [];
+  const seenModels = new Set<string>();
+  let inModelsSection = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (inModelsSection && models.length > 0) break;
+      continue;
+    }
+    if (/^models\b/i.test(trimmed)) {
+      inModelsSection = true;
+      continue;
+    }
+    if (!inModelsSection) continue;
+    if (!/^(?:[-•–]\s+|\d+[.)]\s+)/.test(trimmed)) {
+      if (models.length > 0) break;
+      continue;
+    }
+
+    const bullet = trimmed
+      .replace(/^(?:[-•–]\s+|\d+[.)]\s+)/, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .trim();
+    const colonIdx = bullet.indexOf(':');
+    const valuePart = colonIdx !== -1 ? bullet.slice(colonIdx + 1).trim() : bullet;
+
+    // Match hyphenated model identifiers like gemini-4-neon, openai-gpt-62-astra, grok-4-7
+    const slugMatches = valuePart.match(/\b[a-z][a-z0-9]*(?:-[a-z0-9.]+)+\b/gi);
+    if (slugMatches && slugMatches.length > 0) {
+      for (const slug of slugMatches) {
+        const key = slug.toLowerCase();
+        if (!seenModels.has(key)) {
+          seenModels.add(key);
+          models.push(slug);
+        }
+      }
+    } else if (valuePart && !/^https?:\/\//i.test(valuePart)) {
+      const key = valuePart.toLowerCase();
+      if (!seenModels.has(key)) {
+        seenModels.add(key);
+        models.push(valuePart);
+      }
+    }
+  }
+
+  return { headline, subline, models };
+}
+

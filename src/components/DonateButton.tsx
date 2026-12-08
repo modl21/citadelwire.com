@@ -882,9 +882,32 @@ export const DonateContent = memo(function DonateContent({
   );
 });
 
+const OPEN_DONATE_EVENT = 'citadel-wire:open-donate';
+
+/**
+ * Trigger the global Donate modal/sheet from anywhere in the app.
+ * Returns true if a mounted DonateButton handled the event; callers can fall
+ * back to navigating to `/donate` when false.
+ */
+export function openDonateModal(): boolean {
+  if (typeof window === 'undefined') return false;
+  const event = new CustomEvent(OPEN_DONATE_EVENT, { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 export function DonateButton() {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
+
+  useEffect(() => {
+    const handleOpen = (event: Event) => {
+      event.preventDefault();
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_DONATE_EVENT, handleOpen);
+    return () => window.removeEventListener(OPEN_DONATE_EVENT, handleOpen);
+  }, []);
 
   if (isMobile) {
     return (
