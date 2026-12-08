@@ -1385,7 +1385,7 @@ function buildDonateHtml(appHtml) {
 
 function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
   const title = getMetaContent(previewHtml, /<title>(.*?)<\/title>/s) ?? 'CITADEL WIRE post · CITADEL WIRE';
-  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? 'Independent, high signal global news — live 24/7.';
+  const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? 'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
   const url = getMetaContent(previewHtml, /<meta property="og:url" content="([^"]*)"\s*\/?>(?![\s\S]*<meta property="og:url")/) ?? `${SITE_URL}/posts/${slug}`;
   const hasOgPng = existsSync(resolve(PUBLIC_DIR, 'posts', slug, 'og.png'));
   const image = hasOgPng

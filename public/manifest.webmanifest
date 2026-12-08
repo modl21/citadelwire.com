@@ -1,7 +1,7 @@
 {
   "name": "CITADEL WIRE",
   "short_name": "CITADEL WIRE",
-  "description": "high signal news",
+  "description": "Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",

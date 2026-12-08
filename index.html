@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>CITADEL WIRE</title>
-    <meta name="description" content="Independent, high signal global news — live 24/7." />
+    <title>CITADEL WIRE — Independent Global News, Markets &amp; Bitcoin</title>
+    <meta name="description" content="Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS." />
     <link rel="canonical" href="https://citadelwire.com" />
     <link rel="alternate" type="application/rss+xml" title="CITADEL WIRE — All Wires (RSS)" href="/feed.xml" />
     <link rel="alternate" type="application/rss+xml" title="CITADEL WIRE — Briefings (RSS)" href="/feed/briefings.xml" />
@@ -12,23 +12,61 @@
 
     <!-- Open Graph -->
     <meta property="og:site_name" content="CITADEL WIRE" />
-    <meta property="og:title" content="CITADEL WIRE" />
-    <meta property="og:description" content="Independent, high signal global news — live 24/7." />
+    <meta property="og:title" content="CITADEL WIRE — Independent Global News, Markets &amp; Bitcoin" />
+    <meta property="og:description" content="Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS." />
     <meta property="og:image" content="https://citadelwire.com/og-default.png" />
     <meta property="og:image:secure_url" content="https://citadelwire.com/og-default.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="CITADEL WIRE — Independent, high signal global news" />
+    <meta property="og:image:alt" content="CITADEL WIRE — Independent, ad-free global news wire" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://citadelwire.com" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CITADEL WIRE" />
-    <meta name="twitter:description" content="Independent, high signal global news — live 24/7." />
+    <meta name="twitter:title" content="CITADEL WIRE — Independent Global News, Markets &amp; Bitcoin" />
+    <meta name="twitter:description" content="Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS." />
     <meta name="twitter:image" content="https://citadelwire.com/og-default.png" />
-    <meta name="twitter:image:alt" content="CITADEL WIRE — Independent, high signal global news" />
+    <meta name="twitter:image:alt" content="CITADEL WIRE — Independent, ad-free global news wire" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "NewsMediaOrganization",
+            "@id": "https://citadelwire.com/#organization",
+            "name": "CITADEL WIRE",
+            "url": "https://citadelwire.com",
+            "description": "Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://citadelwire.com/citadel-wire-logo.jpg"
+            },
+            "sameAs": [
+              "https://primal.net/wire"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://citadelwire.com/#website",
+            "url": "https://citadelwire.com",
+            "name": "CITADEL WIRE",
+            "description": "Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.",
+            "publisher": {
+              "@id": "https://citadelwire.com/#organization"
+            },
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": "https://citadelwire.com/?q={search_term_string}",
+              "query-input": "required name=search_term_string"
+            }
+          }
+        ]
+      }
+    </script>
 
     <!-- Favicon / PWA icons -->
     <link rel="icon" type="image/jpeg" href="https://blossom.primal.net/d4bcc6326c8f61250fe0acaacd29332736ce5bf04d5600465145980b06f4a624.jpg" />

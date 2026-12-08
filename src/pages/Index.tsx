@@ -149,6 +149,7 @@ const ChartSidebar = memo(function ChartSidebar({ side }: { side: 'left' | 'righ
       <div aria-hidden="true" className="w-[170px] xl:w-[260px] 2xl:w-[300px] shrink-0" />
       <aside
         ref={railRef}
+        data-nosnippet=""
         aria-label={side === 'left' ? 'Bitcoin and financial charts' : 'Gold, oil and mining charts'}
         className={`chart-rail-fixed ${side === 'left' ? 'chart-rail-left' : 'chart-rail-right'} scrollbar-none`}
       >
@@ -901,19 +902,22 @@ const Index = () => {
     return `${visiblePostTypes.size}/${POST_TYPE_FILTERS.length}`;
   }, [savedOnly, visiblePostTypes]);
 
+  const siteDescription =
+    'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+
   useSeoMeta({
-    title: 'CITADEL WIRE',
-    description: 'Independent, high signal global news — live 24/7.',
+    title: 'CITADEL WIRE — Independent Global News, Markets & Bitcoin',
+    description: siteDescription,
     ogSiteName: 'CITADEL WIRE',
-    ogTitle: 'CITADEL WIRE',
-    ogDescription: 'Independent, high signal global news — live 24/7.',
+    ogTitle: 'CITADEL WIRE — Independent Global News, Markets & Bitcoin',
+    ogDescription: siteDescription,
     ogImage: 'https://citadelwire.com/og-default.png',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
     twitterCard: 'summary_large_image',
-    twitterTitle: 'CITADEL WIRE',
-    twitterDescription: 'Independent, high signal global news — live 24/7.',
+    twitterTitle: 'CITADEL WIRE — Independent Global News, Markets & Bitcoin',
+    twitterDescription: siteDescription,
     twitterImage: 'https://citadelwire.com/og-default.png',
   });
 
@@ -944,7 +948,7 @@ const Index = () => {
             {/* Top row: identity + refresh */}
             <div className="px-3 sm:px-6 pt-3 pb-2 flex items-center justify-between gap-1.5">
               <BrandIdentity />
-              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              <div data-nosnippet="" className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <VisitorCounter />
                 <LiveRefreshButton />
                 <RssButton />
@@ -954,12 +958,12 @@ const Index = () => {
             </div>
 
             {/* Ticker row */}
-            <div className="px-4 sm:px-6 pb-2 sm:pb-1.5 overflow-x-auto scrollbar-none">
+            <div data-nosnippet="" className="px-4 sm:px-6 pb-2 sm:pb-1.5 overflow-x-auto scrollbar-none">
               <TickerBar />
             </div>
 
             {/* Desktop/tablet global sessions + upcoming catalysts bar — pinned inside header */}
-            <div className="hidden sm:block">
+            <div data-nosnippet="" className="hidden sm:block">
               <DeskStatusBar
                 posts={posts}
                 onOpenForwardWire={(path, event) => navigate(path, { state: { event, fromFeed: true } })}
@@ -968,7 +972,7 @@ const Index = () => {
           </header>
 
           {/* Mobile global sessions + upcoming catalysts — scrolls away to preserve mobile reading viewport */}
-          <div className="sm:hidden border-b border-border/30 bg-background/60">
+          <div data-nosnippet="" className="sm:hidden border-b border-border/30 bg-background/60">
             <DeskStatusBar
               posts={posts}
               onOpenForwardWire={(path, event) => navigate(path, { state: { event, fromFeed: true } })}
@@ -979,10 +983,14 @@ const Index = () => {
           <ProfileMetaBar />
 
           {/* Prediction Markets */}
-          <PolymarketSection />
+          <div data-nosnippet="">
+            <PolymarketSection />
+          </div>
 
           {/* Podcast players */}
-          <PodcastLineup />
+          <div data-nosnippet="">
+            <PodcastLineup />
+          </div>
 
           {/* Feed */}
           <main>
