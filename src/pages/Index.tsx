@@ -19,8 +19,8 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
 import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, Clock, CornerDownLeft, Globe, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
-import { WireSchedule } from '@/components/WireSchedule';
+import { ArrowUp, Bookmark, Check, ChevronDown, CornerDownLeft, Globe, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
+import { DeskStatusBar } from '@/components/DeskStatusBar';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -335,69 +335,6 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
           Join our SimpleX channel
         </a>
       </div>
-    </div>
-  );
-});
-
-function formatCompactUtcTime(date: Date): string {
-  const hh = String(date.getUTCHours()).padStart(2, '0');
-  const mm = String(date.getUTCMinutes()).padStart(2, '0');
-  return `${hh}:${mm} UTC`;
-}
-
-/** Compact mobile schedule toggle pill — expands the full 24h schedule & countdowns on tap. */
-const MobileScheduleStrip = memo(function MobileScheduleStrip() {
-  const [open, setOpen] = useState(false);
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const update = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      setNow(new Date());
-    };
-    const id = setInterval(update, 15 * 1000);
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', update);
-    };
-  }, []);
-
-  const minsLeft = 60 - now.getUTCMinutes();
-  const utcClock = formatCompactUtcTime(now);
-
-  return (
-    <div className="sm:hidden border-b border-border/30 bg-background/60">
-      <div className="max-w-2xl mx-auto px-4 py-1.5 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="inline-flex min-w-0 items-center gap-1.5 text-[10px] font-semibold text-muted-foreground/80 hover:text-foreground transition-colors"
-        >
-          <Clock className="h-3 w-3 shrink-0 text-sky-400" />
-          <span className="uppercase tracking-wider shrink-0">Schedule</span>
-          <span className="text-muted-foreground/40">·</span>
-          <span className="tabular-nums text-sky-400 whitespace-nowrap">Next wire in {minsLeft}m</span>
-          <span className="text-muted-foreground/40">·</span>
-          <span className="tabular-nums text-foreground/85 whitespace-nowrap">{utcClock}</span>
-          <ChevronDown className={`h-3 w-3 shrink-0 text-muted-foreground/60 transition-transform ${open ? 'rotate-180' : ''}`} />
-        </button>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="inline-flex shrink-0 rounded-full p-1 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground"
-          title="Refresh"
-          aria-label="Refresh"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      {open && (
-        <div className="max-w-2xl mx-auto px-4 pb-2.5 pt-1 border-t border-border/20">
-          <WireSchedule />
-        </div>
-      )}
     </div>
   );
 });
@@ -1006,14 +943,22 @@ const Index = () => {
               <TickerBar />
             </div>
 
-            {/* Desktop/tablet schedule row — pinned inside header */}
-            <div className="hidden sm:block px-4 sm:px-6 pb-2.5 border-t border-border/20 pt-2">
-              <WireSchedule />
+            {/* Desktop/tablet global sessions + upcoming catalysts bar — pinned inside header */}
+            <div className="hidden sm:block">
+              <DeskStatusBar
+                posts={posts}
+                onOpenForwardWire={(path, event) => navigate(path, { state: { event, fromFeed: true } })}
+              />
             </div>
           </header>
 
-          {/* Mobile schedule strip — scrolls away & expands on tap to preserve mobile reading viewport */}
-          <MobileScheduleStrip />
+          {/* Mobile global sessions + upcoming catalysts — scrolls away to preserve mobile reading viewport */}
+          <div className="sm:hidden border-b border-border/30 bg-background/60">
+            <DeskStatusBar
+              posts={posts}
+              onOpenForwardWire={(path, event) => navigate(path, { state: { event, fromFeed: true } })}
+            />
+          </div>
 
           {/* Profile info — compact on mobile, full on desktop */}
           <ProfileMetaBar />
