@@ -3,6 +3,7 @@ import type { NostrEvent } from '@nostrify/nostrify';
 import { ArrowUpRight, CalendarClock, ChevronDown, Clock, Globe } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { getPostType } from '@/hooks/useCitadelFeed';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { encodePostPath } from '@/lib/nostrPost';
 import { extractWireMetaHeader } from '@/lib/wireFormatting';
 import { cn } from '@/lib/utils';
@@ -10,16 +11,18 @@ import { cn } from '@/lib/utils';
 // ── Global Market Sessions (DST-aware via Intl.DateTimeFormat) ───────────────
 
 interface SessionDef {
-  id: 'SYD' | 'TKY' | 'HKG' | 'IND' | 'DXB' | 'JNB' | 'LON' | 'NYC';
+  id: 'SYD' | 'TKY' | 'SEL' | 'SHA' | 'HKG' | 'TPE' | 'IND' | 'DXB' | 'JNB' | 'FRA' | 'LON' | 'SAO' | 'NYC';
   shortLabel: string;
   city: string;
   exchange: string;
   timeZone: string;
   openMinute: number;  // minutes from local midnight
   closeMinute: number; // minutes from local midnight
+  /** Relative size rank (1 = largest global market cap) for bar prioritization. */
+  sizeRank: number;
 }
 
-// Ordered East -> West around the globe so liquidity tracks the sun across all major regions.
+// Ordered East -> West around the globe for the full popover view.
 const MARKET_SESSIONS: SessionDef[] = [
   {
     id: 'SYD',
@@ -29,6 +32,7 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Australia/Sydney',
     openMinute: 10 * 60,       // 10:00 AEST/AEDT
     closeMinute: 16 * 60,      // 16:00 AEST/AEDT
+    sizeRank: 10,
   },
   {
     id: 'TKY',
@@ -38,6 +42,27 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Asia/Tokyo',
     openMinute: 9 * 60,        // 09:00 JST
     closeMinute: 15 * 60 + 30, // 15:30 JST
+    sizeRank: 3,
+  },
+  {
+    id: 'SEL',
+    shortLabel: 'SEL',
+    city: 'Seoul',
+    exchange: 'KRX',
+    timeZone: 'Asia/Seoul',
+    openMinute: 9 * 60,        // 09:00 KST
+    closeMinute: 15 * 60 + 30, // 15:30 KST
+    sizeRank: 9,
+  },
+  {
+    id: 'SHA',
+    shortLabel: 'SHA',
+    city: 'Shanghai',
+    exchange: 'SSE',
+    timeZone: 'Asia/Shanghai',
+    openMinute: 9 * 60 + 30,   // 09:30 CST
+    closeMinute: 15 * 60,      // 15:00 CST
+    sizeRank: 2,
   },
   {
     id: 'HKG',
@@ -47,6 +72,17 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Asia/Hong_Kong',
     openMinute: 9 * 60 + 30,   // 09:30 HKT
     closeMinute: 16 * 60,      // 16:00 HKT
+    sizeRank: 5,
+  },
+  {
+    id: 'TPE',
+    shortLabel: 'TPE',
+    city: 'Taipei',
+    exchange: 'TWSE',
+    timeZone: 'Asia/Taipei',
+    openMinute: 9 * 60,        // 09:00 CST
+    closeMinute: 13 * 60 + 30, // 13:30 CST
+    sizeRank: 8,
   },
   {
     id: 'IND',
@@ -56,6 +92,7 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Asia/Kolkata',
     openMinute: 9 * 60 + 15,   // 09:15 IST
     closeMinute: 15 * 60 + 30, // 15:30 IST
+    sizeRank: 4,
   },
   {
     id: 'DXB',
@@ -65,6 +102,7 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Asia/Dubai',
     openMinute: 10 * 60,       // 10:00 GST (Mon-Fri)
     closeMinute: 15 * 60,      // 15:00 GST
+    sizeRank: 11,
   },
   {
     id: 'JNB',
@@ -74,6 +112,17 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Africa/Johannesburg',
     openMinute: 9 * 60,        // 09:00 SAST
     closeMinute: 17 * 60,      // 17:00 SAST
+    sizeRank: 12,
+  },
+  {
+    id: 'FRA',
+    shortLabel: 'FRA',
+    city: 'Frankfurt',
+    exchange: 'Xetra',
+    timeZone: 'Europe/Berlin',
+    openMinute: 9 * 60,        // 09:00 CET/CEST
+    closeMinute: 17 * 60 + 30, // 17:30 CET/CEST
+    sizeRank: 7,
   },
   {
     id: 'LON',
@@ -83,6 +132,17 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'Europe/London',
     openMinute: 8 * 60,        // 08:00 GMT/BST
     closeMinute: 16 * 60 + 30, // 16:30 GMT/BST
+    sizeRank: 6,
+  },
+  {
+    id: 'SAO',
+    shortLabel: 'SAO',
+    city: 'São Paulo',
+    exchange: 'B3',
+    timeZone: 'America/Sao_Paulo',
+    openMinute: 10 * 60,       // 10:00 BRT
+    closeMinute: 17 * 60,      // 17:00 BRT
+    sizeRank: 13,
   },
   {
     id: 'NYC',
@@ -92,6 +152,7 @@ const MARKET_SESSIONS: SessionDef[] = [
     timeZone: 'America/New_York',
     openMinute: 9 * 60 + 30,   // 09:30 EST/EDT
     closeMinute: 16 * 60,      // 16:00 EST/EDT
+    sizeRank: 1,
   },
 ];
 
@@ -353,7 +414,7 @@ function extractUpcomingCatalysts(posts: NostrEvent[] | undefined, nowMs: number
 
 // ── Isolated 1-Second Live UTC Clock ─────────────────────────────────────────
 
-const LiveUtcClock = memo(function LiveUtcClock({ showDate = true }: { showDate?: boolean }) {
+const LiveUtcClock = memo(function LiveUtcClock() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -365,17 +426,11 @@ const LiveUtcClock = memo(function LiveUtcClock({ showDate = true }: { showDate?
   }, []);
 
   const utcTime = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())} UTC`;
-  const utcDate = `${MONTHS_SHORT[now.getUTCMonth()]} ${now.getUTCDate()}`;
 
   return (
     <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-foreground/85 shrink-0">
       <Clock className="h-2.5 w-2.5 text-muted-foreground/60 shrink-0" />
       <span>{utcTime}</span>
-      {showDate && (
-        <span className="hidden sm:inline text-muted-foreground/45 font-sans font-medium">
-          · {utcDate}
-        </span>
-      )}
     </span>
   );
 });
@@ -392,6 +447,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
   onOpenForwardWire,
 }: DeskStatusBarProps) {
   const [now, setNow] = useState(() => new Date());
+  const isMobile = useIsMobile();
 
   // 15-second tick keeps sessions & briefing countdowns accurate without re-rendering every second
   useEffect(() => {
@@ -400,12 +456,27 @@ export const DeskStatusBar = memo(function DeskStatusBar({
   }, []);
 
   const nowMs = now.getTime();
-  const utcShort = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())} UTC`;
+  const utcDateHeader = `${MONTHS_SHORT[now.getUTCMonth()]} ${now.getUTCDate()} · ${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())} UTC`;
 
   const sessions = useMemo(
     () => MARKET_SESSIONS.map((def) => getSessionStatus(def, now)),
     [now],
   );
+
+  // In the compact bar, prioritize currently OPEN markets first, then largest by market cap.
+  const barLimit = isMobile ? 4 : 9;
+  const { barSessions, hiddenSessionCount, openCount } = useMemo(() => {
+    const prioritized = [...sessions].sort((a, b) => {
+      if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
+      return a.def.sizeRank - b.def.sizeRank;
+    });
+    const openTotal = sessions.filter((s) => s.isOpen).length;
+    return {
+      barSessions: prioritized.slice(0, barLimit),
+      hiddenSessionCount: Math.max(0, prioritized.length - barLimit),
+      openCount: openTotal,
+    };
+  }, [sessions, barLimit]);
 
   const briefings = useMemo(() => {
     return BRIEFING_SLOTS.map((slot) => {
@@ -429,9 +500,9 @@ export const DeskStatusBar = memo(function DeskStatusBar({
 
   return (
     <div className="border-t border-border/25 px-3 sm:px-6 py-1.5 space-y-1">
-      {/* Row 1: Live UTC Clock (to the second) · Global Market Sessions · Next Special Briefing */}
+      {/* Row 1: Live UTC Clock (to the second) · Prioritized Global Market Sessions · Next Special Briefing */}
       <div className="flex items-center justify-between gap-2 text-[9.5px] sm:text-[10px]">
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 overflow-x-auto scrollbar-none">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
           {/* Live 1-second UTC Clock */}
           <LiveUtcClock />
 
@@ -442,15 +513,15 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded px-1 -mx-1 py-0.5 hover:bg-muted/40 transition-colors touch-manipulation shrink-0"
-                title="Global equity desk hours (click for local times & open/close countdowns)"
-                aria-label="Global market sessions"
+                className="inline-flex items-center gap-1.5 rounded px-1 -mx-1 py-0.5 hover:bg-muted/40 transition-colors touch-manipulation min-w-0"
+                title={`Global market sessions (${openCount} of ${sessions.length} open — click to view all)`}
+                aria-label={`Global market sessions (${openCount} of ${sessions.length} open)`}
               >
-                {sessions.map((s) => (
+                {barSessions.map((s) => (
                   <span
                     key={s.def.id}
                     className={cn(
-                      'inline-flex items-center gap-0.5 sm:gap-1 font-mono text-[8.5px] sm:text-[9px] font-bold tracking-wide',
+                      'inline-flex items-center gap-0.5 sm:gap-1 font-mono text-[8.5px] sm:text-[9px] font-bold tracking-wide shrink-0',
                       s.isOpen ? 'text-foreground/95' : 'text-muted-foreground/45',
                     )}
                   >
@@ -463,6 +534,11 @@ export const DeskStatusBar = memo(function DeskStatusBar({
                     <span>{s.def.shortLabel}</span>
                   </span>
                 ))}
+                {hiddenSessionCount > 0 && (
+                  <span className="font-mono text-[8.5px] font-bold text-muted-foreground/50 shrink-0">
+                    +{hiddenSessionCount}
+                  </span>
+                )}
               </button>
             </PopoverTrigger>
             <PopoverContent
@@ -473,9 +549,9 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               <div className="flex items-center justify-between pb-2 border-b border-border/40">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
                   <Globe className="h-3 w-3 text-sky-400" />
-                  Global Market Sessions
+                  Sessions ({openCount}/{sessions.length})
                 </span>
-                <span className="font-mono text-[9.5px] text-muted-foreground/60">{utcShort}</span>
+                <span className="font-mono text-[9.5px] text-muted-foreground/60">{utcDateHeader}</span>
               </div>
               <div className="mt-2 max-h-[60dvh] overflow-y-auto space-y-2 text-[11px] scrollbar-none">
                 {sessions.map((s) => (
