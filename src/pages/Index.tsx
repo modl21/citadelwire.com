@@ -19,7 +19,7 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
 import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, CornerDownLeft, Globe, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, ChevronDown, CornerDownLeft, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
 import { DeskStatusBar } from '@/components/DeskStatusBar';
 import { PolymarketSection } from '@/components/PolymarketSection';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
@@ -294,14 +294,11 @@ const ThemeToggleButton = memo(function ThemeToggleButton() {
   );
 });
 
-/** Isolated so author metadata updates only touch this compact info bar. */
+/** Compact editorial meta bar below the sticky header. */
 const ProfileMetaBar = memo(function ProfileMetaBar() {
-  const author = useAuthor(CITADEL_PUBKEY);
-  const metadata = author.data?.metadata;
-
   return (
     <div className="px-4 sm:px-6">
-      <div className="py-1.5 sm:py-2 border-b border-border/40 flex items-center gap-1.5 sm:gap-2.5 text-[9px] sm:text-[11px] overflow-hidden">
+      <div className="py-1.5 sm:py-2 border-b border-border/40 flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-1 sm:gap-2 text-[9.5px] sm:text-[11px]">
         <a href="https://odell.xyz" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 shrink-0 group/odell">
           <Avatar className="h-3.5 w-3.5 sm:h-4 sm:w-4">
             <AvatarImage src="https://primaldata.s3.us-east-005.backblazeb2.com/cache/2/c7/ce/2c7ce06799d9a1226680f19826b8fc18ea5df5e2702bcf681e267e0977069e44.jpg" alt="ODELL" />
@@ -312,27 +309,13 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
             <span className="text-white group-hover/odell:text-white font-medium transition-colors">ODELL</span>
           </span>
         </a>
-        {metadata?.lud16 && (
-          <>
-            <span className="text-muted-foreground/30">·</span>
-            <a
-              href="https://primal.net/wire"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 text-amber-500/70 hover:text-amber-500 font-medium transition-colors whitespace-nowrap shrink-0"
-            >
-              <Globe className="h-3 w-3" />
-              {metadata.lud16}
-            </a>
-          </>
-        )}
-        <span className="text-muted-foreground/30">·</span>
-        <span className="text-white whitespace-nowrap font-bold">high signal news</span>
+        <span className="text-muted-foreground/30 shrink-0">·</span>
+        <span className="text-white font-bold min-w-0 sm:whitespace-nowrap">independent high signal global news and markets</span>
         <a
           href="https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[10px] sm:tracking-wide"
+          className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[10px] sm:tracking-wide"
         >
           Join our SimpleX channel
         </a>
