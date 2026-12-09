@@ -115,7 +115,7 @@ export default function AboutPage() {
     ogSiteName: 'CITADEL WIRE',
     ogTitle: 'About CITADEL WIRE — Editorial Model, Schedule & Open Feeds',
     ogDescription: description,
-    ogImage: 'https://citadelwire.com/og-default.png',
+    ogImage: 'https://citadelwire.com/og-default.png?v=2',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
@@ -123,7 +123,7 @@ export default function AboutPage() {
     twitterCard: 'summary_large_image',
     twitterTitle: 'About CITADEL WIRE — Editorial Model, Schedule & Open Feeds',
     twitterDescription: description,
-    twitterImage: 'https://citadelwire.com/og-default.png',
+    twitterImage: 'https://citadelwire.com/og-default.png?v=2',
   });
 
   return (

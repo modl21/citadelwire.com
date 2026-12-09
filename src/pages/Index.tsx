@@ -926,10 +926,10 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
 
   const siteTitle = activeEdition
     ? activeEdition.pageTitle
-    : 'CITADEL WIRE — Independent Global News, Markets & Bitcoin';
+    : 'CITADEL WIRE — Independent Global News and Markets';
   const siteDescription = activeEdition
     ? activeEdition.description
-    : 'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+    : 'Independent, high signal global news wire covering geopolitics, macro markets, and tech — live 24/7 coverage.';
   const siteUrl = activeEdition
     ? `https://citadelwire.com${activeEdition.path}`
     : 'https://citadelwire.com';
@@ -941,14 +941,14 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
     ogTitle: siteTitle,
     ogDescription: siteDescription,
     ogUrl: siteUrl,
-    ogImage: 'https://citadelwire.com/og-default.png',
+    ogImage: 'https://citadelwire.com/og-default.png?v=2',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
     twitterCard: 'summary_large_image',
     twitterTitle: siteTitle,
     twitterDescription: siteDescription,
-    twitterImage: 'https://citadelwire.com/og-default.png',
+    twitterImage: 'https://citadelwire.com/og-default.png?v=2',
   });
 
   return (

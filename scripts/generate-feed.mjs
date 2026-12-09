@@ -33,7 +33,7 @@ const DIST_DIR = resolve(ROOT_DIR, 'dist');
 const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d5860430bcb97c';
 const SITE_URL = 'https://citadelwire.com';
 const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
-const OG_IMAGE = `${SITE_URL}/og-default.png`;
+const OG_IMAGE = `${SITE_URL}/og-default.png?v=2`;
 const OG_CARD_LIMIT = 250;
 const MAX_CACHED_POST_DIRS = 600;
 const LATEST_SNAPSHOT_LIMIT = 100;
@@ -137,7 +137,7 @@ const FEED_DEFINITIONS = [
 ];
 
 const SITE_DESCRIPTION =
-  'Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.';
+  'Independent, high signal global news wire covering geopolitics, macro markets, and tech — live 24/7 coverage.';
 
 const EDITION_PAGES = [
   {
@@ -1540,7 +1540,7 @@ function applyPostMeta(appHtml, {
   section,
 }) {
   const resolvedImage = image || (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
-  const isPng = resolvedImage.endsWith('.png');
+  const isPng = resolvedImage.split('?')[0].endsWith('.png');
   const escapedTitle = escapeAttribute(title);
   const escapedDescription = escapeAttribute(description);
   const escapedUrl = escapeAttribute(url);
@@ -1918,20 +1918,16 @@ function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
 async function writeBrandOgImages() {
   let rendered = 0;
   const defaultPath = resolve(PUBLIC_DIR, 'og-default.png');
-  if (!existsSync(defaultPath)) {
-    const defaultPng = await renderOgSvgToPng(buildDefaultOgSvg());
-    if (defaultPng) {
-      writeFileSync(defaultPath, defaultPng);
-      rendered++;
-    }
+  const defaultPng = await renderOgSvgToPng(buildDefaultOgSvg());
+  if (defaultPng) {
+    writeFileSync(defaultPath, defaultPng);
+    rendered++;
   }
   const donatePath = resolve(PUBLIC_DIR, 'og-donate.png');
-  if (!existsSync(donatePath)) {
-    const donatePng = await renderOgSvgToPng(buildDonateOgSvg());
-    if (donatePng) {
-      writeFileSync(donatePath, donatePng);
-      rendered++;
-    }
+  const donatePng = await renderOgSvgToPng(buildDonateOgSvg());
+  if (donatePng) {
+    writeFileSync(donatePath, donatePng);
+    rendered++;
   }
   if (rendered > 0) {
     console.log(`Rendered ${rendered} brand 1200x630 OG images (og-default.png, og-donate.png)`);

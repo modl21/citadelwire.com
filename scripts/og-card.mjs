@@ -382,21 +382,152 @@ export function buildPostOgSvg({ event, postType, summary }) {
   });
 }
 
-/** Build a crisp 1200×630 default OG card for the homepage / fallback links. */
+/** Build an iconic 1200×630 Live Terminal Desk OG card for the homepage / fallback links. */
 export function buildDefaultOgSvg() {
-  const palette = POST_TYPE_PALETTE.standard;
-  const bodySvg = `
-    <text x="64" y="245" font-family="Inter" font-size="68" font-weight="800" fill="#ffffff" letter-spacing="-1.5">CITADEL WIRE</text>
-    <text x="64" y="308" font-family="Inter" font-size="30" font-weight="600" fill="#e2e8f4">Independent, ad-free global news wire — live 24/7.</text>
-    <text x="64" y="376" font-family="Inter" font-size="22" font-weight="400" fill="#a8b6cc">Geopolitics · Macro markets · Bitcoin · Open-source tech</text>
-    <text x="64" y="416" font-family="Inter" font-size="22" font-weight="400" fill="#a8b6cc">Hourly wires · Morning, Daily, Weekly &amp; Forward briefings · RSS &amp; Nostr</text>
-  `;
-  return renderCardShell({
-    palette: { ...palette, label: 'LIVE DISPATCH' },
-    metaText: 'CURATED BY ODELL',
-    bodySvg,
-    marketTicks: [],
-  });
+  const accent = '#f59e0b';
+
+  // Subtle architectural grid lines
+  const gridLines = [];
+  for (let gx = 48; gx < OG_WIDTH; gx += 48) {
+    gridLines.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${OG_HEIGHT}" stroke="#ffffff" stroke-opacity="0.024" stroke-width="1"/>`);
+  }
+  for (let gy = 48; gy < OG_HEIGHT; gy += 48) {
+    gridLines.push(`<line x1="0" y1="${gy}" x2="${OG_WIDTH}" y2="${gy}" stroke="#ffffff" stroke-opacity="0.024" stroke-width="1"/>`);
+  }
+
+  const featurePills = [
+    { label: 'NO ADS', x: 64, w: 90 },
+    { label: 'NO PAYWALLS', x: 166, w: 138 },
+    { label: 'LIVE CHARTS', x: 316, w: 132 },
+    { label: 'FREE RSS', x: 460, w: 108 },
+  ];
+
+  const pillsSvg = featurePills
+    .map(
+      (p) => `
+    <rect x="${p.x}" y="424" width="${p.w}" height="34" rx="17" fill="#131a29" stroke="#28354e" stroke-width="1.2"/>
+    <text x="${p.x + p.w / 2}" y="446" text-anchor="middle" font-family="Inter" font-size="12.5" font-weight="800" fill="#dce5f5" letter-spacing="1">${p.label}</text>`,
+    )
+    .join('');
+
+  const deskEditions = [
+    { badge: 'MAIN', desc: 'Hourly Global Wire', cadence: '24/7', color: '#f59e0b', text: '#fcd34d' },
+    { badge: 'MORNING', desc: 'Pre-Market & Geopolitics', cadence: '12:30 UTC', color: '#fbbf24', text: '#fde68a' },
+    { badge: 'DAILY', desc: 'End-of-Day Synthesis', cadence: '21:30 UTC', color: '#34d399', text: '#6ee7b7' },
+    { badge: 'WEEKLY', desc: 'Week in Markets', cadence: 'Fri 21:45', color: '#38bdf8', text: '#7dd3fc' },
+    { badge: 'FORWARD', desc: 'Macro Calendar & Watch', cadence: 'Mon 11:15', color: '#fb923c', text: '#fdba74' },
+    { badge: 'EDITOR', desc: 'Breaking Analysis', cadence: 'Live', color: '#22d3ee', text: '#67e8f9' },
+    { badge: 'CODE', desc: 'Open-Source Releases', cadence: '400+ repos', color: '#facc15', text: '#fde047' },
+  ];
+
+  const deskRowsSvg = deskEditions
+    .map((ed, idx) => {
+      const rowY = 122 + idx * 50;
+      const divider =
+        idx < deskEditions.length - 1
+          ? `<line x1="722" y1="${rowY + 37}" x2="1114" y2="${rowY + 37}" stroke="#1b2538" stroke-width="1"/>`
+          : '';
+      return `
+    <rect x="722" y="${rowY}" width="88" height="26" rx="6" fill="${ed.color}" fill-opacity="0.16" stroke="${ed.color}" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="766" y="${rowY + 17}" text-anchor="middle" font-family="Inter" font-size="11" font-weight="800" fill="${ed.text}" letter-spacing="0.8">${ed.badge}</text>
+    <text x="824" y="${rowY + 18}" font-family="Inter" font-size="14.5" font-weight="600" fill="#e8eef9">${escapeXml(ed.desc)}</text>
+    <text x="1114" y="${rowY + 18}" text-anchor="end" font-family="Inter" font-size="13" font-weight="600" fill="#92a3be">${escapeXml(ed.cadence)}</text>
+    ${divider}`;
+    })
+    .join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080b12"/>
+      <stop offset="100%" stop-color="#0e1422"/>
+    </linearGradient>
+    <radialGradient id="amberGlow" cx="16%" cy="18%" r="54%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="deskGlow" cx="84%" cy="46%" r="42%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="topBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="55%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="crestGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="deskCardBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111829"/>
+      <stop offset="100%" stop-color="#0b101b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas Background & Architectural Grid -->
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#bgGrad)"/>
+  ${gridLines.join('\n  ')}
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#amberGlow)"/>
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#deskGlow)"/>
+  <rect x="0" y="0" width="${OG_WIDTH}" height="6" fill="url(#topBar)"/>
+
+  <!-- Left Column: Live Status Pill -->
+  <rect x="64" y="64" width="322" height="32" rx="16" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-opacity="0.4" stroke-width="1.2"/>
+  <circle cx="84" cy="80" r="5" fill="#34d399"/>
+  <text x="99" y="85" font-family="Inter" font-size="13" font-weight="800" fill="#6ee7b7" letter-spacing="1.2">LIVE 24/7  ·  INDEPENDENT WIRE</text>
+
+  <!-- Brand Shield Crest + Masthead -->
+  <rect x="64" y="138" width="66" height="66" rx="16" fill="#111622" stroke="url(#crestGrad)" stroke-width="2.2"/>
+  <!-- Stylized Citadel Shield Emblem -->
+  <path d="M81 153 H87 V158 H93 V153 H101 V158 H107 V153 H113 V166 L111 177 C109 184 103 189 97 192 C91 189 85 184 83 177 L81 166 Z" fill="url(#crestGrad)"/>
+  <rect x="93" y="172" width="8" height="12" rx="4" fill="#0d121d"/>
+
+  <text x="148" y="191" font-family="Inter" font-size="60" font-weight="800" fill="#ffffff" letter-spacing="-1.6">CITADEL WIRE</text>
+
+  <!-- Headline Value Prop -->
+  <text x="64" y="264" font-family="Inter" font-size="29" font-weight="700" fill="#eef3fc">High-signal global news, macro</text>
+  <text x="64" y="304" font-family="Inter" font-size="29" font-weight="700" fill="#eef3fc">markets, and tech — live 24/7.</text>
+
+  <!-- Proof Line -->
+  <text x="64" y="362" font-family="Inter" font-size="18.5" font-weight="500" fill="#9fb0ca">Geopolitics · Macro markets · Bitcoin · Open-source tech</text>
+  <text x="64" y="392" font-family="Inter" font-size="17" font-weight="500" fill="#7f91ad">120+ global sources · 400+ open-source projects · Curated by ODELL</text>
+
+  <!-- Feature Pills -->
+  ${pillsSvg}
+
+  <!-- Right Column: Stylized Global Wire Desk Terminal Panel -->
+  <rect x="700" y="54" width="436" height="466" rx="18" fill="url(#deskCardBg)" stroke="#26344f" stroke-width="1.4"/>
+  <rect x="701" y="55" width="434" height="48" rx="17" fill="#151f33" fill-opacity="0.7"/>
+  <line x1="700" y1="103" x2="1136" y2="103" stroke="#22304a" stroke-width="1"/>
+
+  <!-- Panel Header -->
+  <circle cx="722" cy="79" r="4.5" fill="${accent}"/>
+  <text x="735" y="84" font-family="Inter" font-size="12.5" font-weight="800" fill="#fcd34d" letter-spacing="1.2">WIRE DESK</text>
+
+  <!-- Mini Exchange Session Indicators -->
+  <circle cx="944" cy="79" r="3.5" fill="#34d399"/>
+  <text x="953" y="83" font-family="Inter" font-size="11" font-weight="700" fill="#dce5f5">NYC</text>
+  <circle cx="998" cy="79" r="3.5" fill="#34d399"/>
+  <text x="1007" y="83" font-family="Inter" font-size="11" font-weight="700" fill="#dce5f5">LON</text>
+  <circle cx="1052" cy="79" r="3.5" fill="#fbbf24"/>
+  <text x="1061" y="83" font-family="Inter" font-size="11" font-weight="700" fill="#cbd5e1">TKY</text>
+  <text x="1096" y="83" font-family="Inter" font-size="11" font-weight="700" fill="#7d8ea8">+10</text>
+
+  <!-- Edition Cadence Rows -->
+  ${deskRowsSvg}
+
+  <!-- Panel Footer -->
+  <line x1="700" y1="474" x2="1136" y2="474" stroke="#1e2a40" stroke-width="1"/>
+  <circle cx="724" cy="497" r="4" fill="#34d399"/>
+  <text x="736" y="502" font-family="Inter" font-size="11.5" font-weight="700" fill="#92a3be" letter-spacing="1">13 GLOBAL EXCHANGES  ·  LIVE MARKET TAPE</text>
+
+  <!-- Bottom Brand Footer -->
+  <line x1="64" y1="552" x2="${OG_WIDTH - 64}" y2="552" stroke="#222d42" stroke-width="1"/>
+  <text x="64" y="593" font-family="Inter" font-size="15" font-weight="700" fill="#8b9bb4" letter-spacing="1.5">INDEPENDENT GLOBAL NEWS  ·  NO ADS  ·  NO PAYWALLS</text>
+  <text x="${OG_WIDTH - 64}" y="594" text-anchor="end" font-family="Inter" font-size="22" font-weight="800" fill="${accent}">citadelwire.com</text>
+</svg>`;
 }
 
 /** Build a crisp 1200×630 OG card for the /donate page. */
