@@ -199,8 +199,8 @@ function renderMarketStripSvg(marketTicks, y) {
     const valW = estimateWidthPx(tick.value, 16, 1.12);
     if (curX + labelW + valW + 16 > stripX + stripW - 16) break;
     items.push(
-      `<text x="${curX}" y="${y + 28}" font-family="Inter" font-size="14" font-weight="700" fill="#7d8aa3" letter-spacing="0.8">${escapeXml(tick.label)}</text>` +
-      `<text x="${curX + labelW + 8}" y="${y + 28}" font-family="Inter" font-size="16" font-weight="700" fill="#eef2fa">${escapeXml(tick.value)}</text>`,
+      `<text x="${curX}" y="${y + 28}" font-family="Inter" font-size="14" font-weight="700" fill="#94a3bd" letter-spacing="0.8">${escapeXml(tick.label)}</text>` +
+      `<text x="${curX + labelW + 8}" y="${y + 28}" font-family="Inter" font-size="16" font-weight="700" fill="#f3f6fc">${escapeXml(tick.value)}</text>`,
     );
     curX += labelW + 8 + valW + itemGap;
   }
@@ -237,12 +237,12 @@ function renderCardShell({ palette, metaText, bodySvg, marketTicks }) {
   <rect x="64" y="46" width="${badgeW}" height="32" rx="16" fill="${palette.accent}" fill-opacity="0.16" stroke="${palette.accent}" stroke-opacity="0.45" stroke-width="1.2"/>
   <text x="${64 + 17}" y="67" font-family="Inter" font-size="14" font-weight="800" fill="${palette.badgeText}" letter-spacing="1.1">${escapeXml(badgeText)}</text>
 
-  <text x="${64 + badgeW + 18}" y="67" font-family="Inter" font-size="16" font-weight="600" fill="#8e9ab0">${escapeXml(metaText)}</text>
+  <text x="${64 + badgeW + 18}" y="67" font-family="Inter" font-size="16" font-weight="600" fill="#a3b0c6">${escapeXml(metaText)}</text>
 
   <circle cx="944" cy="61" r="5" fill="${palette.accent}"/>
   <text x="958" y="68" font-family="Inter" font-size="20" font-weight="800" fill="#ffffff" letter-spacing="1.4">CITADEL WIRE</text>
 
-  <line x1="64" y1="100" x2="${OG_WIDTH - 64}" y2="100" stroke="#1e2738" stroke-width="1"/>
+  <line x1="64" y1="100" x2="${OG_WIDTH - 64}" y2="100" stroke="#222d42" stroke-width="1"/>
 
   <!-- Main content -->
   ${bodySvg}
@@ -251,8 +251,8 @@ function renderCardShell({ palette, metaText, bodySvg, marketTicks }) {
   ${renderMarketStripSvg(marketTicks, marketY)}
 
   <!-- Footer -->
-  <line x1="64" y1="552" x2="${OG_WIDTH - 64}" y2="552" stroke="#1e2738" stroke-width="1"/>
-  <text x="64" y="592" font-family="Inter" font-size="15" font-weight="600" fill="#77849c" letter-spacing="1.6">HIGH SIGNAL NEWS  ·  NO ADS  ·  NO PAYWALLS</text>
+  <line x1="64" y1="552" x2="${OG_WIDTH - 64}" y2="552" stroke="#222d42" stroke-width="1"/>
+  <text x="64" y="592" font-family="Inter" font-size="15" font-weight="600" fill="#8f9db5" letter-spacing="1.6">HIGH SIGNAL NEWS  ·  NO ADS  ·  NO PAYWALLS</text>
   <text x="${OG_WIDTH - 64}" y="593" text-anchor="end" font-family="Inter" font-size="20" font-weight="800" fill="${palette.accent}">citadelwire.com</text>
 </svg>`;
 }
@@ -265,7 +265,7 @@ export function buildPostOgSvg({ event, postType, summary }) {
   const metaText = blockHeight ? `${timeMeta}  ·  BLOCK ${blockHeight}` : timeMeta;
   const contentMaxW = OG_WIDTH - 128;
   const hasMarketStrip = marketTicks.length > 0;
-  const maxBodyBottomY = hasMarketStrip ? 464 : 526;
+  const maxBodyBottomY = hasMarketStrip ? 458 : 520;
 
   // Extract structured candidates from bodyLines
   const sourcesIdx = postType === 'editor-wire'
@@ -294,35 +294,35 @@ export function buildPostOgSvg({ event, postType, summary }) {
   const bodyParts = [];
 
   if ((postType === 'standard' || postType === 'daily-wire') && numberedHeadlines.length >= 2) {
-    // Multi-story bulletin card: big lead story + 2–3 crisp secondary stories
-    let y = 156;
-    const leadLines = wrapLines(numberedHeadlines[0], contentMaxW - 22, 36, 2, 1.08);
-    bodyParts.push(`<rect x="64" y="${y - 28}" width="5" height="${leadLines.length * 46 - 8}" rx="2.5" fill="${palette.accent}"/>`);
+    // Multi-story bulletin card: big lead story + 2–3 high-contrast secondary stories
+    let y = 158;
+    const leadLines = wrapLines(numberedHeadlines[0], contentMaxW - 24, 38, 2, 1.08);
+    bodyParts.push(`<rect x="64" y="${y - 30}" width="5" height="${leadLines.length * 48 - 8}" rx="2.5" fill="${palette.accent}"/>`);
     for (const line of leadLines) {
-      bodyParts.push(`<text x="86" y="${y}" font-family="Inter" font-size="36" font-weight="800" fill="#ffffff">${escapeXml(line)}</text>`);
-      y += 46;
+      bodyParts.push(`<text x="86" y="${y}" font-family="Inter" font-size="38" font-weight="800" fill="#ffffff">${escapeXml(line)}</text>`);
+      y += 48;
     }
 
-    y += 22;
+    y += 24;
     const secondary = numberedHeadlines.slice(1, 4);
     for (const story of secondary) {
-      if (y + 32 > maxBodyBottomY) break;
-      const lines = wrapLines(story, contentMaxW - 28, 22, 2, 1.05);
-      if (y + lines.length * 31 > maxBodyBottomY + 8) break;
-      bodyParts.push(`<circle cx="72" cy="${y - 7}" r="4.5" fill="${palette.accent}"/>`);
+      if (y + 34 > maxBodyBottomY) break;
+      const lines = wrapLines(story, contentMaxW - 28, 24, 2, 1.05);
+      if (y + lines.length * 33 > maxBodyBottomY + 6) break;
+      bodyParts.push(`<circle cx="72" cy="${y - 8}" r="4.5" fill="${palette.accent}"/>`);
       for (const line of lines) {
-        bodyParts.push(`<text x="90" y="${y}" font-family="Inter" font-size="22" font-weight="600" fill="#d3dbe9">${escapeXml(line)}</text>`);
-        y += 31;
+        bodyParts.push(`<text x="90" y="${y}" font-family="Inter" font-size="24" font-weight="600" fill="#e2e8f4">${escapeXml(line)}</text>`);
+        y += 33;
       }
-      y += 14;
+      y += 16;
     }
 
     if (numberedHeadlines.length > 4 && y + 18 <= maxBodyBottomY) {
       const moreCount = numberedHeadlines.length - 4;
-      bodyParts.push(`<text x="90" y="${y + 4}" font-family="Inter" font-size="16" font-weight="600" fill="#7d8aa3">+ ${moreCount} more ${moreCount === 1 ? 'story' : 'stories'} in this wire</text>`);
+      bodyParts.push(`<text x="90" y="${y + 2}" font-family="Inter" font-size="17" font-weight="600" fill="#94a3bd">+ ${moreCount} more ${moreCount === 1 ? 'story' : 'stories'} in this wire</text>`);
     }
   } else {
-    // Editorial / Briefing / Code Wire card: bold headline + clean excerpt or key bullets
+    // Editorial / Briefing / Code Wire card: bold headline + high-contrast excerpt or key bullets
     let headline = '';
     let excerpt = '';
 
@@ -340,8 +340,8 @@ export function buildPostOgSvg({ event, postType, summary }) {
     }
 
     let y = 166;
-    const headlineSize = headline.length > 95 ? 36 : 42;
-    const headlineLH = headlineSize === 42 ? 54 : 47;
+    const headlineSize = headline.length > 95 ? 38 : 44;
+    const headlineLH = headlineSize === 44 ? 56 : 49;
     const headlineLines = wrapLines(headline, contentMaxW, headlineSize, 3, 1.09);
 
     for (const line of headlineLines) {
@@ -349,27 +349,27 @@ export function buildPostOgSvg({ event, postType, summary }) {
       y += headlineLH;
     }
 
-    y += 18;
+    y += 20;
 
     if ((postType === 'morning-wire' || postType === 'weekly-wire' || postType === 'forward-wire' || postType === 'code-wire') && labeledBullets.length > 0 && y + 70 <= maxBodyBottomY) {
       const bulletsToShow = labeledBullets.slice(0, 2);
       for (const bullet of bulletsToShow) {
-        if (y + 30 > maxBodyBottomY) break;
-        const lines = wrapLines(bullet, contentMaxW - 26, 20, 2, 1.02);
-        if (y + lines.length * 29 > maxBodyBottomY + 8) break;
-        bodyParts.push(`<circle cx="71" cy="${y - 6}" r="4" fill="${palette.accent}"/>`);
+        if (y + 32 > maxBodyBottomY) break;
+        const lines = wrapLines(bullet, contentMaxW - 28, 22, 2, 1.03);
+        if (y + lines.length * 31 > maxBodyBottomY + 6) break;
+        bodyParts.push(`<circle cx="71" cy="${y - 7}" r="4.5" fill="${palette.accent}"/>`);
         for (const line of lines) {
-          bodyParts.push(`<text x="88" y="${y}" font-family="Inter" font-size="20" font-weight="400" fill="#b4bfd3">${escapeXml(line)}</text>`);
-          y += 29;
+          bodyParts.push(`<text x="88" y="${y}" font-family="Inter" font-size="22" font-weight="500" fill="#d4deee">${escapeXml(line)}</text>`);
+          y += 31;
         }
-        y += 12;
+        y += 14;
       }
-    } else if (excerpt && y + 32 <= maxBodyBottomY) {
-      const remainingLines = Math.max(1, Math.min(3, Math.floor((maxBodyBottomY - y + 16) / 34)));
-      const excerptLines = wrapLines(excerpt, contentMaxW, 22, remainingLines, 1.0);
+    } else if (excerpt && y + 34 <= maxBodyBottomY) {
+      const remainingLines = Math.max(1, Math.min(3, Math.floor((maxBodyBottomY - y + 14) / 36)));
+      const excerptLines = wrapLines(excerpt, contentMaxW, 24, remainingLines, 1.01);
       for (const line of excerptLines) {
-        bodyParts.push(`<text x="64" y="${y}" font-family="Inter" font-size="22" font-weight="400" fill="#aab6cb">${escapeXml(line)}</text>`);
-        y += 34;
+        bodyParts.push(`<text x="64" y="${y}" font-family="Inter" font-size="24" font-weight="400" fill="#d4deee">${escapeXml(line)}</text>`);
+        y += 36;
       }
     }
   }
@@ -387,9 +387,9 @@ export function buildDefaultOgSvg() {
   const palette = POST_TYPE_PALETTE.standard;
   const bodySvg = `
     <text x="64" y="245" font-family="Inter" font-size="68" font-weight="800" fill="#ffffff" letter-spacing="-1.5">CITADEL WIRE</text>
-    <text x="64" y="308" font-family="Inter" font-size="30" font-weight="600" fill="#cbd5e1">Independent, high signal global news — live 24/7.</text>
-    <text x="64" y="376" font-family="Inter" font-size="21" font-weight="400" fill="#8e9ab0">Hourly wires · Morning, Daily, Weekly &amp; Forward briefings · Editor deep dives</text>
-    <text x="64" y="414" font-family="Inter" font-size="21" font-weight="400" fill="#8e9ab0">Open-source code releases · Live BTC, Gold, Oil, S&amp;P 500 &amp; 10Y market feeds</text>
+    <text x="64" y="308" font-family="Inter" font-size="30" font-weight="600" fill="#e2e8f4">Independent, ad-free global news wire — live 24/7.</text>
+    <text x="64" y="376" font-family="Inter" font-size="22" font-weight="400" fill="#a8b6cc">Geopolitics · Macro markets · Bitcoin · Open-source tech</text>
+    <text x="64" y="416" font-family="Inter" font-size="22" font-weight="400" fill="#a8b6cc">Hourly wires · Morning, Daily, Weekly &amp; Forward briefings · RSS &amp; Nostr</text>
   `;
   return renderCardShell({
     palette: { ...palette, label: 'LIVE DISPATCH' },
