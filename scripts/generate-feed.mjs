@@ -14,6 +14,7 @@ import {
   buildDefaultOgSvg,
   buildDonateOgSvg,
   buildPostOgSvg,
+  buildSimplexOgSvg,
   OG_HEIGHT,
   OG_WIDTH,
   renderOgSvgToPng,
@@ -33,6 +34,7 @@ const DIST_DIR = resolve(ROOT_DIR, 'dist');
 const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d5860430bcb97c';
 const SITE_URL = 'https://citadelwire.com';
 const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
+const SIMPLEX_CHANNEL_URL = 'https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ';
 const OG_IMAGE = `${SITE_URL}/og-default.png?v=2`;
 const OG_CARD_LIMIT = 250;
 const MAX_CACHED_POST_DIRS = 600;
@@ -1223,6 +1225,7 @@ function buildSitemapXml(entries) {
     `  <url>\n    <loc>${SITE_URL}/</loc>\n    <lastmod>${latestLastMod}</lastmod>\n    <changefreq>hourly</changefreq>\n    <priority>1.0</priority>\n  </url>`,
     ...editionUrls,
     `  <url>\n    <loc>${SITE_URL}/about</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.7</priority>\n  </url>`,
+    `  <url>\n    <loc>${SITE_URL}/simplex</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.6</priority>\n  </url>`,
     `  <url>\n    <loc>${SITE_URL}/donate</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.6</priority>\n  </url>`,
   ];
 
@@ -1739,6 +1742,15 @@ function buildDonateStaticBody() {
     </main>`;
 }
 
+function buildSimplexStaticBody() {
+  return `<main style="max-width:36rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65">
+      <nav style="margin-bottom:1rem;font-size:0.85rem"><a href="/" style="color:#f59e0b;font-weight:700;text-decoration:none">CITADEL WIRE</a> · <a href="/about" style="color:inherit;opacity:0.8">About</a></nav>
+      <h1 style="font-size:1.75rem;font-weight:900;margin:0 0 0.75rem">Join CITADEL WIRE on SimpleX</h1>
+      <p>Follow CITADEL WIRE live on SimpleX Chat — independent global news, markets, and tech delivered privately with zero accounts.</p>
+      <p><a href="${escapeAttribute(SIMPLEX_CHANNEL_URL)}" rel="noopener noreferrer" style="color:#38bdf8;font-weight:700">Open SimpleX Channel →</a></p>
+    </main>`;
+}
+
 function buildPostHtml(entry, appHtml, hasPerPostOgImage = false) {
   const slug = getPostUtcSlug(entry.event);
   const ogImageUrl = hasPerPostOgImage
@@ -1873,6 +1885,26 @@ function buildDonateHtml(appHtml) {
   return injectRootStaticHtml(html, buildDonateStaticBody());
 }
 
+function buildSimplexHtml(appHtml) {
+  const simplexImage = existsSync(resolve(PUBLIC_DIR, 'og-simplex.png'))
+    ? `${SITE_URL}/og-simplex.png`
+    : (existsSync(resolve(PUBLIC_DIR, 'og-default.png')) ? OG_IMAGE : FALLBACK_OG_IMAGE);
+
+  const html = withCanonicalMeta(
+    applyPostMeta(appHtml, {
+      title: 'Join CITADEL WIRE on SimpleX',
+      description: 'Follow CITADEL WIRE live on SimpleX Chat — independent global news, markets, and tech delivered privately with zero accounts.',
+      url: `${SITE_URL}/simplex`,
+      image: simplexImage,
+      imageAlt: 'Join CITADEL WIRE on SimpleX Chat',
+      ogType: 'website',
+    }),
+    '/simplex',
+  );
+
+  return injectRootStaticHtml(html, buildSimplexStaticBody());
+}
+
 function buildPostHtmlFromPreview(slug, previewHtml, appHtml) {
   const title = getMetaContent(previewHtml, /<title>(.*?)<\/title>/s) ?? 'CITADEL WIRE post · CITADEL WIRE';
   const description = getMetaContent(previewHtml, /<meta name="description" content="([^"]*)"\s*\/?>(?![\s\S]*<meta name="description")/) ?? SITE_DESCRIPTION;
@@ -1929,8 +1961,14 @@ async function writeBrandOgImages() {
     writeFileSync(donatePath, donatePng);
     rendered++;
   }
+  const simplexPath = resolve(PUBLIC_DIR, 'og-simplex.png');
+  const simplexPng = await renderOgSvgToPng(buildSimplexOgSvg());
+  if (simplexPng) {
+    writeFileSync(simplexPath, simplexPng);
+    rendered++;
+  }
   if (rendered > 0) {
-    console.log(`Rendered ${rendered} brand 1200x630 OG images (og-default.png, og-donate.png)`);
+    console.log(`Rendered ${rendered} brand 1200x630 OG images (og-default.png, og-donate.png, og-simplex.png)`);
   }
 }
 
@@ -1994,6 +2032,10 @@ async function writePostPreviewPages(entries) {
   mkdirSync(donateDir, { recursive: true });
   writeFileSync(resolve(donateDir, 'index.html'), buildDonateHtml(appHtml), 'utf-8');
 
+  const simplexDir = resolve(PUBLIC_DIR, 'simplex');
+  mkdirSync(simplexDir, { recursive: true });
+  writeFileSync(resolve(simplexDir, 'index.html'), buildSimplexHtml(appHtml), 'utf-8');
+
   if (ogRenderedCount > 0) {
     console.log(`Rendered ${ogRenderedCount} new 1200x630 per-post OG PNG cards`);
   }
@@ -2029,6 +2071,7 @@ function syncPublicFeedsToDist() {
     'latest.md',
     'og-default.png',
     'og-donate.png',
+    'og-simplex.png',
     'boot-guard.js',
   ]) {
     const src = resolve(PUBLIC_DIR, topLevelFile);
@@ -2137,6 +2180,10 @@ function syncPostPreviewPagesToDist(entries = [], extraSlugs = []) {
   const distDonateDir = resolve(DIST_DIR, 'donate');
   mkdirSync(distDonateDir, { recursive: true });
   writeFileSync(resolve(distDonateDir, 'index.html'), buildDonateHtml(rawAppHtml), 'utf-8');
+
+  const distSimplexDir = resolve(DIST_DIR, 'simplex');
+  mkdirSync(distSimplexDir, { recursive: true });
+  writeFileSync(resolve(distSimplexDir, 'index.html'), buildSimplexHtml(rawAppHtml), 'utf-8');
 
   // Pre-render latest headlines inside dist/index.html #root for search crawlers & non-JS fetchers
   if (resolvedEntries.length > 0) {

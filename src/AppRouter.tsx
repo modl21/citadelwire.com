@@ -26,6 +26,7 @@ function lazyWithRetry<T extends ComponentType<Record<string, never>>>(
 const PostPage = lazyWithRetry(() => import("./pages/PostPage"));
 const DonatePage = lazyWithRetry(() => import("./pages/DonatePage"));
 const AboutPage = lazyWithRetry(() => import("./pages/AboutPage"));
+const SimplexPage = lazyWithRetry(() => import("./pages/SimplexPage"));
 const NIP19Page = lazyWithRetry(() => import("./pages/NIP19Page").then((module) => ({ default: module.NIP19Page })));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 
@@ -43,6 +44,7 @@ export function AppRouter() {
         <Route path="/editor" element={<Index editionSlug="editor" />} />
         <Route path="/code" element={<Index editionSlug="code" />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/simplex" element={<SimplexPage />} />
         <Route path="/posts" element={<PostPage />} />
         <Route path="/posts/:identifier/*" element={<PostPage />} />
         <Route path="/donate" element={<DonatePage />} />

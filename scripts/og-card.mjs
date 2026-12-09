@@ -547,6 +547,123 @@ export function buildDonateOgSvg() {
   });
 }
 
+/** Build a crisp 1200×630 OG card for the /simplex channel invite page. */
+export function buildSimplexOgSvg() {
+  const sky = '#38bdf8';
+  const amber = '#f59e0b';
+
+  const gridLines = [];
+  for (let gx = 48; gx < OG_WIDTH; gx += 48) {
+    gridLines.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${OG_HEIGHT}" stroke="#ffffff" stroke-opacity="0.024" stroke-width="1"/>`);
+  }
+  for (let gy = 48; gy < OG_HEIGHT; gy += 48) {
+    gridLines.push(`<line x1="0" y1="${gy}" x2="${OG_WIDTH}" y2="${gy}" stroke="#ffffff" stroke-opacity="0.024" stroke-width="1"/>`);
+  }
+
+  const pills = [
+    { label: 'NO ACCOUNTS', x: 64, w: 142 },
+    { label: 'PRIVATE', x: 218, w: 102 },
+    { label: 'LIVE 24/7', x: 332, w: 112 },
+    { label: 'NO ADS', x: 456, w: 94 },
+  ];
+
+  const pillsSvg = pills
+    .map(
+      (p) => `
+    <rect x="${p.x}" y="424" width="${p.w}" height="34" rx="17" fill="#111a2c" stroke="#263c5c" stroke-width="1.2"/>
+    <text x="${p.x + p.w / 2}" y="446" text-anchor="middle" font-family="Inter" font-size="12.5" font-weight="800" fill="#bae6fd" letter-spacing="1">${p.label}</text>`,
+    )
+    .join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}">
+  <defs>
+    <linearGradient id="bgGradS" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080b12"/>
+      <stop offset="100%" stop-color="#0d1626"/>
+    </linearGradient>
+    <radialGradient id="skyGlowS" cx="22%" cy="20%" r="55%">
+      <stop offset="0%" stop-color="${sky}" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="${sky}" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amberGlowS" cx="84%" cy="76%" r="40%">
+      <stop offset="0%" stop-color="${amber}" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="topBarS" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${sky}"/>
+      <stop offset="60%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="${amber}" stop-opacity="0.7"/>
+    </linearGradient>
+    <linearGradient id="crestGradS" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="cardBgS" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111d32"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#bgGradS)"/>
+  ${gridLines.join('\n  ')}
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#skyGlowS)"/>
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#amberGlowS)"/>
+  <rect x="0" y="0" width="${OG_WIDTH}" height="6" fill="url(#topBarS)"/>
+
+  <!-- Top Badge -->
+  <rect x="64" y="64" width="296" height="32" rx="16" fill="${sky}" fill-opacity="0.14" stroke="${sky}" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="84" cy="80" r="5" fill="#7dd3fc"/>
+  <text x="99" y="85" font-family="Inter" font-size="13" font-weight="800" fill="#bae6fd" letter-spacing="1.2">SIMPLEX CHAT  ·  CHANNEL</text>
+
+  <!-- Brand Crest + Title -->
+  <rect x="64" y="138" width="66" height="66" rx="16" fill="#111622" stroke="url(#crestGradS)" stroke-width="2.2"/>
+  <path d="M81 153 H87 V158 H93 V153 H101 V158 H107 V153 H113 V166 L111 177 C109 184 103 189 97 192 C91 189 85 184 83 177 L81 166 Z" fill="url(#crestGradS)"/>
+  <rect x="93" y="172" width="8" height="12" rx="4" fill="#0d121d"/>
+
+  <text x="148" y="182" font-family="Inter" font-size="56" font-weight="800" fill="#ffffff" letter-spacing="-1.4">CITADEL WIRE</text>
+  <text x="148" y="218" font-family="Inter" font-size="26" font-weight="700" fill="#7dd3fc">Official SimpleX Channel</text>
+
+  <!-- Value Prop -->
+  <text x="64" y="286" font-family="Inter" font-size="27" font-weight="700" fill="#eef3fc">Independent global news, markets,</text>
+  <text x="64" y="324" font-family="Inter" font-size="27" font-weight="700" fill="#eef3fc">and tech — delivered privately.</text>
+
+  <text x="64" y="378" font-family="Inter" font-size="18" font-weight="500" fill="#9fb2cd">Follow live hourly dispatches, briefings, and breaking alerts</text>
+  <text x="64" y="404" font-family="Inter" font-size="18" font-weight="500" fill="#7f93b0">directly inside SimpleX Chat with zero tracking or logins.</text>
+
+  ${pillsSvg}
+
+  <!-- Right Invite Card -->
+  <rect x="720" y="76" width="416" height="422" rx="20" fill="url(#cardBgS)" stroke="#294366" stroke-width="1.5"/>
+  <rect x="721" y="77" width="414" height="50" rx="19" fill="#162742" fill-opacity="0.75"/>
+  <line x1="720" y1="127" x2="1136" y2="127" stroke="#233a59" stroke-width="1"/>
+
+  <circle cx="744" cy="102" r="4.5" fill="#34d399"/>
+  <text x="758" y="107" font-family="Inter" font-size="12.5" font-weight="800" fill="#bae6fd" letter-spacing="1.2">CHANNEL INVITE</text>
+  <text x="1112" y="107" text-anchor="end" font-family="Inter" font-size="12" font-weight="700" fill="#7f93b0">LIVE 24/7</text>
+
+  <!-- Shield Emblem inside card -->
+  <rect x="888" y="158" width="80" height="80" rx="20" fill="#0d1320" stroke="url(#crestGradS)" stroke-width="2.2"/>
+  <path d="M909 176 H916 V182 H923 V176 H933 V182 H940 V176 H947 V192 L944 205 C942 213 935 219 928 223 C921 219 914 213 912 205 L909 192 Z" fill="url(#crestGradS)"/>
+  <rect x="923" y="199" width="10" height="15" rx="5" fill="#0d1320"/>
+
+  <text x="928" y="274" text-anchor="middle" font-family="Inter" font-size="26" font-weight="800" fill="#ffffff" letter-spacing="0.4">CITADEL WIRE</text>
+  <text x="928" y="303" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="600" fill="#9fb2cd">Hourly Wires · Briefings · Alerts</text>
+
+  <line x1="756" y1="334" x2="1100" y2="334" stroke="#1e314d" stroke-width="1"/>
+  <text x="928" y="366" text-anchor="middle" font-family="Inter" font-size="14" font-weight="600" fill="#7dd3fc">End-to-end encrypted · No user IDs</text>
+
+  <!-- CTA Pill inside card -->
+  <rect x="780" y="396" width="296" height="54" rx="27" fill="${sky}" fill-opacity="0.18" stroke="${sky}" stroke-opacity="0.6" stroke-width="1.5"/>
+  <text x="928" y="429" text-anchor="middle" font-family="Inter" font-size="17" font-weight="800" fill="#e0f2fe" letter-spacing="0.6">JOIN ON SIMPLEX  →</text>
+
+  <!-- Footer -->
+  <line x1="64" y1="552" x2="${OG_WIDTH - 64}" y2="552" stroke="#223149" stroke-width="1"/>
+  <text x="64" y="593" font-family="Inter" font-size="15" font-weight="700" fill="#8b9bb4" letter-spacing="1.5">PRIVATE DELIVERY  ·  NO ADS  ·  NO PAYWALLS</text>
+  <text x="${OG_WIDTH - 64}" y="594" text-anchor="end" font-family="Inter" font-size="22" font-weight="800" fill="${sky}">citadelwire.com/simplex</text>
+</svg>`;
+}
+
 let cachedResvgCtor = undefined;
 
 async function getResvgConstructor() {
