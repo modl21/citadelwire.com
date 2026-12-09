@@ -137,7 +137,7 @@ const FEED_DEFINITIONS = [
 ];
 
 const SITE_DESCRIPTION =
-  'Independent, high signal global news wire covering geopolitics, macro markets, and tech — live 24/7 coverage.';
+  'Independent, high signal global news wire covering geopolitics, markets, and tech — live 24/7 coverage.';
 
 const EDITION_PAGES = [
   {

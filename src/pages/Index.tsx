@@ -929,7 +929,7 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
     : 'CITADEL WIRE — Independent Global News and Markets';
   const siteDescription = activeEdition
     ? activeEdition.description
-    : 'Independent, high signal global news wire covering geopolitics, macro markets, and tech — live 24/7 coverage.';
+    : 'Independent, high signal global news wire covering geopolitics, markets, and tech — live 24/7 coverage.';
   const siteUrl = activeEdition
     ? `https://citadelwire.com${activeEdition.path}`
     : 'https://citadelwire.com';
