@@ -35,7 +35,7 @@ const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d58604
 const SITE_URL = 'https://citadelwire.com';
 const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
 const SIMPLEX_CHANNEL_URL = 'https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ';
-const OG_IMAGE = `${SITE_URL}/og-default.png?v=3`;
+const OG_IMAGE = `${SITE_URL}/og-default.png?v=4`;
 const OG_CARD_LIMIT = 250;
 const MAX_CACHED_POST_DIRS = 600;
 const LATEST_SNAPSHOT_LIMIT = 100;

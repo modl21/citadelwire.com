@@ -387,25 +387,25 @@ export function buildDefaultOgSvg() {
   const accent = '#f59e0b';
 
   const editions = [
-    { name: 'MAIN WIRE', cadence: 'Hourly · 24/7' },
-    { name: 'MORNING', cadence: 'Tue–Sun · 12:30 UTC' },
-    { name: 'DAILY', cadence: 'Daily · 21:30 UTC' },
+    { name: 'MAIN', cadence: 'Hourly · 24/7' },
+    { name: 'MORNING', cadence: '12:30 UTC' },
+    { name: 'DAILY', cadence: '21:30 UTC' },
     { name: 'WEEKLY', cadence: 'Fri · 21:45 UTC' },
     { name: 'FORWARD', cadence: 'Mon · 11:15 UTC' },
-    { name: 'EDITOR', cadence: 'Breaking analysis' },
-    { name: 'CODE', cadence: 'Software releases' },
+    { name: 'EDITOR', cadence: 'Breaking' },
+    { name: 'CODE', cadence: 'Tech releases' },
   ];
 
   const ledgerRowsSvg = editions
     .map((ed, idx) => {
-      const rowY = 216 + idx * 44;
+      const rowY = 204 + idx * 48;
       const divider =
         idx < editions.length - 1
-          ? `<line x1="756" y1="${rowY + 17}" x2="1136" y2="${rowY + 17}" stroke="#161c28" stroke-width="1"/>`
+          ? `<line x1="708" y1="${rowY + 18}" x2="1136" y2="${rowY + 18}" stroke="#1a2233" stroke-width="1"/>`
           : '';
       return `
-    <text x="756" y="${rowY}" font-family="Inter" font-size="13.5" font-weight="700" fill="#e6ecf5" letter-spacing="1.1">${ed.name}</text>
-    <text x="1136" y="${rowY}" text-anchor="end" font-family="Inter" font-size="14" font-weight="500" fill="#8896ab">${escapeXml(ed.cadence)}</text>
+    <text x="708" y="${rowY}" font-family="Inter" font-size="20" font-weight="800" fill="#ffffff" letter-spacing="0.8">${ed.name}</text>
+    <text x="1136" y="${rowY}" text-anchor="end" font-family="Inter" font-size="19" font-weight="600" fill="#b4c2d8">${escapeXml(ed.cadence)}</text>
     ${divider}`;
     })
     .join('');
@@ -413,35 +413,36 @@ export function buildDefaultOgSvg() {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}">
   <!-- Matte obsidian surface + restrained top gold rule -->
   <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="#090c12"/>
-  <rect x="0" y="0" width="${OG_WIDTH}" height="4" fill="${accent}"/>
+  <rect x="0" y="0" width="${OG_WIDTH}" height="5" fill="${accent}"/>
 
   <!-- Top eyebrow bar -->
-  <circle cx="70" cy="70" r="4" fill="${accent}"/>
-  <text x="84" y="75" font-family="Inter" font-size="13" font-weight="700" fill="#9aa7bc" letter-spacing="1.8">LIVE 24/7 COVERAGE</text>
-  <text x="${OG_WIDTH - 64}" y="75" text-anchor="end" font-family="Inter" font-size="13" font-weight="600" fill="#6f7d94" letter-spacing="1.6">CURATED BY ODELL</text>
-  <line x1="64" y1="102" x2="${OG_WIDTH - 64}" y2="102" stroke="#1c2333" stroke-width="1"/>
+  <circle cx="72" cy="64" r="5" fill="${accent}"/>
+  <text x="88" y="70" font-family="Inter" font-size="17" font-weight="700" fill="#b4c2d8" letter-spacing="1.6">LIVE 24/7 COVERAGE</text>
+  <text x="${OG_WIDTH - 64}" y="70" text-anchor="end" font-family="Inter" font-size="16" font-weight="600" fill="#8896ab" letter-spacing="1.5">CURATED BY ODELL</text>
+  <line x1="64" y1="98" x2="${OG_WIDTH - 64}" y2="98" stroke="#1e2638" stroke-width="1"/>
 
   <!-- Left column: pure typographic masthead -->
-  <text x="64" y="232" font-family="Inter" font-size="68" font-weight="800" fill="#ffffff" letter-spacing="-2">CITADEL WIRE</text>
-  <rect x="64" y="256" width="52" height="3" fill="${accent}"/>
+  <text x="64" y="216" font-family="Inter" font-size="72" font-weight="800" fill="#ffffff" letter-spacing="-2.2">CITADEL WIRE</text>
+  <rect x="64" y="242" width="60" height="4" fill="${accent}"/>
 
-  <text x="64" y="318" font-family="Inter" font-size="30" font-weight="600" fill="#e2e8f2">Independent, high signal global news</text>
-  <text x="64" y="360" font-family="Inter" font-size="30" font-weight="600" fill="#e2e8f2">covering geopolitics, markets, and tech.</text>
+  <text x="64" y="308" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">Independent, high signal</text>
+  <text x="64" y="352" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">global news covering</text>
+  <text x="64" y="396" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">geopolitics, markets, and tech.</text>
 
-  <text x="64" y="426" font-family="Inter" font-size="17.5" font-weight="500" fill="#8896ab">120+ global sources  ·  Hourly dispatches  ·  No ads  ·  No paywalls</text>
+  <text x="64" y="466" font-family="Inter" font-size="21" font-weight="600" fill="#9aa8bf">120+ sources  ·  No ads  ·  No paywalls</text>
 
   <!-- Vertical editorial rule -->
-  <line x1="712" y1="140" x2="712" y2="500" stroke="#1c2333" stroke-width="1"/>
+  <line x1="668" y1="130" x2="668" y2="510" stroke="#1e2638" stroke-width="1"/>
 
-  <!-- Right column: clean tabular edition schedule -->
-  <text x="756" y="160" font-family="Inter" font-size="12" font-weight="800" fill="${accent}" letter-spacing="2">EDITIONS</text>
-  <line x1="756" y1="178" x2="1136" y2="178" stroke="#1c2333" stroke-width="1"/>
+  <!-- Right column: large legible tabular edition schedule -->
+  <text x="708" y="150" font-family="Inter" font-size="16" font-weight="800" fill="${accent}" letter-spacing="2">EDITIONS</text>
+  <line x1="708" y1="168" x2="1136" y2="168" stroke="#1e2638" stroke-width="1"/>
   ${ledgerRowsSvg}
 
   <!-- Bottom footer bar -->
-  <line x1="64" y1="538" x2="${OG_WIDTH - 64}" y2="538" stroke="#1c2333" stroke-width="1"/>
-  <text x="64" y="584" font-family="Inter" font-size="13.5" font-weight="700" fill="#7a889e" letter-spacing="1.6">INDEPENDENT GLOBAL NEWS  ·  MARKETS  ·  TECH  ·  RSS</text>
-  <text x="${OG_WIDTH - 64}" y="585" text-anchor="end" font-family="Inter" font-size="20" font-weight="800" fill="${accent}">citadelwire.com</text>
+  <line x1="64" y1="538" x2="${OG_WIDTH - 64}" y2="538" stroke="#1e2638" stroke-width="1"/>
+  <text x="64" y="588" font-family="Inter" font-size="17" font-weight="700" fill="#95a4bc" letter-spacing="1.4">GLOBAL NEWS  ·  MARKETS  ·  TECH  ·  RSS</text>
+  <text x="${OG_WIDTH - 64}" y="589" text-anchor="end" font-family="Inter" font-size="25" font-weight="800" fill="${accent}">citadelwire.com</text>
 </svg>`;
 }
 
@@ -477,50 +478,49 @@ export function buildSimplexOgSvg() {
 
   const rowsSvg = details
     .map((row, idx) => {
-      const rowY = 228 + idx * 52;
+      const rowY = 224 + idx * 58;
       const divider =
         idx < details.length - 1
-          ? `<line x1="756" y1="${rowY + 21}" x2="1136" y2="${rowY + 21}" stroke="#161d2b" stroke-width="1"/>`
+          ? `<line x1="708" y1="${rowY + 23}" x2="1136" y2="${rowY + 23}" stroke="#1a2233" stroke-width="1"/>`
           : '';
       return `
-    <text x="756" y="${rowY}" font-family="Inter" font-size="12.5" font-weight="700" fill="#7a889e" letter-spacing="1.4">${row.label}</text>
-    <text x="1136" y="${rowY}" text-anchor="end" font-family="Inter" font-size="15" font-weight="600" fill="#e6ecf5">${escapeXml(row.value)}</text>
+    <text x="708" y="${rowY}" font-family="Inter" font-size="17" font-weight="700" fill="#8c9bb3" letter-spacing="1.2">${row.label}</text>
+    <text x="1136" y="${rowY}" text-anchor="end" font-family="Inter" font-size="20" font-weight="700" fill="#ffffff">${escapeXml(row.value)}</text>
     ${divider}`;
     })
     .join('');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}">
   <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="#090c12"/>
-  <rect x="0" y="0" width="${OG_WIDTH}" height="4" fill="${sky}"/>
+  <rect x="0" y="0" width="${OG_WIDTH}" height="5" fill="${sky}"/>
 
   <!-- Top eyebrow bar -->
-  <circle cx="70" cy="70" r="4" fill="${sky}"/>
-  <text x="84" y="75" font-family="Inter" font-size="13" font-weight="700" fill="#9aa7bc" letter-spacing="1.8">OFFICIAL SIMPLEX CHANNEL</text>
-  <text x="${OG_WIDTH - 64}" y="75" text-anchor="end" font-family="Inter" font-size="13" font-weight="600" fill="#6f7d94" letter-spacing="1.6">LIVE 24/7 COVERAGE</text>
-  <line x1="64" y1="102" x2="${OG_WIDTH - 64}" y2="102" stroke="#1c2333" stroke-width="1"/>
+  <circle cx="72" cy="64" r="5" fill="${sky}"/>
+  <text x="88" y="70" font-family="Inter" font-size="17" font-weight="700" fill="#b4c2d8" letter-spacing="1.6">OFFICIAL SIMPLEX CHANNEL</text>
+  <text x="${OG_WIDTH - 64}" y="70" text-anchor="end" font-family="Inter" font-size="16" font-weight="600" fill="#8896ab" letter-spacing="1.5">LIVE 24/7 COVERAGE</text>
+  <line x1="64" y1="98" x2="${OG_WIDTH - 64}" y2="98" stroke="#1e2638" stroke-width="1"/>
 
   <!-- Left column -->
-  <text x="64" y="230" font-family="Inter" font-size="66" font-weight="800" fill="#ffffff" letter-spacing="-2">CITADEL WIRE</text>
-  <text x="64" y="274" font-family="Inter" font-size="28" font-weight="700" fill="${sky}">on SimpleX Chat</text>
-  <rect x="64" y="298" width="52" height="3" fill="${accent}"/>
+  <text x="64" y="216" font-family="Inter" font-size="70" font-weight="800" fill="#ffffff" letter-spacing="-2">CITADEL WIRE</text>
+  <text x="64" y="264" font-family="Inter" font-size="32" font-weight="700" fill="${sky}">on SimpleX Chat</text>
+  <rect x="64" y="290" width="60" height="4" fill="${accent}"/>
 
-  <text x="64" y="356" font-family="Inter" font-size="27" font-weight="600" fill="#e2e8f2">Independent global news, markets,</text>
-  <text x="64" y="394" font-family="Inter" font-size="27" font-weight="600" fill="#e2e8f2">and tech — delivered privately.</text>
-
-  <text x="64" y="454" font-family="Inter" font-size="17" font-weight="500" fill="#8896ab">Follow hourly dispatches and briefings without accounts or tracking.</text>
+  <text x="64" y="356" font-family="Inter" font-size="31" font-weight="700" fill="#eef3fb">Independent global news,</text>
+  <text x="64" y="398" font-family="Inter" font-size="31" font-weight="700" fill="#eef3fb">markets, and tech —</text>
+  <text x="64" y="440" font-family="Inter" font-size="31" font-weight="700" fill="#eef3fb">delivered privately.</text>
 
   <!-- Vertical editorial rule -->
-  <line x1="712" y1="140" x2="712" y2="500" stroke="#1c2333" stroke-width="1"/>
+  <line x1="668" y1="130" x2="668" y2="510" stroke="#1e2638" stroke-width="1"/>
 
-  <!-- Right column: clean tabular channel info -->
-  <text x="756" y="160" font-family="Inter" font-size="12" font-weight="800" fill="${sky}" letter-spacing="2">CHANNEL DETAILS</text>
-  <line x1="756" y1="178" x2="1136" y2="178" stroke="#1c2333" stroke-width="1"/>
+  <!-- Right column: large legible channel info -->
+  <text x="708" y="150" font-family="Inter" font-size="16" font-weight="800" fill="${sky}" letter-spacing="2">CHANNEL DETAILS</text>
+  <line x1="708" y1="168" x2="1136" y2="168" stroke="#1e2638" stroke-width="1"/>
   ${rowsSvg}
 
   <!-- Bottom footer bar -->
-  <line x1="64" y1="538" x2="${OG_WIDTH - 64}" y2="538" stroke="#1c2333" stroke-width="1"/>
-  <text x="64" y="584" font-family="Inter" font-size="13.5" font-weight="700" fill="#7a889e" letter-spacing="1.6">PRIVATE DELIVERY  ·  NO ADS  ·  NO PAYWALLS</text>
-  <text x="${OG_WIDTH - 64}" y="585" text-anchor="end" font-family="Inter" font-size="20" font-weight="800" fill="${sky}">citadelwire.com/simplex</text>
+  <line x1="64" y1="538" x2="${OG_WIDTH - 64}" y2="538" stroke="#1e2638" stroke-width="1"/>
+  <text x="64" y="588" font-family="Inter" font-size="17" font-weight="700" fill="#95a4bc" letter-spacing="1.4">PRIVATE DELIVERY  ·  NO ADS  ·  NO PAYWALLS</text>
+  <text x="${OG_WIDTH - 64}" y="589" text-anchor="end" font-family="Inter" font-size="24" font-weight="800" fill="${sky}">citadelwire.com/simplex</text>
 </svg>`;
 }
 
