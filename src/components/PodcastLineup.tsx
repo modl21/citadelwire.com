@@ -108,6 +108,13 @@ const PODCASTS: PodcastConfig[] = [
     accentColor: 'amber',
   },
   {
+    id: 'this-week-in-bitcoin',
+    feedUrl: 'https://feeds.jupiterbroadcasting.com/twib',
+    label: 'Latest This Week in Bitcoin',
+    allEpisodesUrl: 'https://www.thisweekinbitcoin.show',
+    accentColor: 'orange',
+  },
+  {
     id: 'bitcast',
     feedUrl: 'https://serve.podhome.fm/rss/50244b8d-e1ba-4474-8ae2-86b9688e5c78',
     label: 'Latest Bitcast',

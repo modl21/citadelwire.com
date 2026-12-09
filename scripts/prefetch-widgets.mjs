@@ -40,6 +40,7 @@ const PODCAST_SHOWS = [
     titleTransform: (title) => title.replace(/\s*\|\s*Diet TBPN\s*$/i, ''),
   },
   { id: 'pbj', feedUrl: 'https://feeds.fountain.fm/UnefO3pkSLLDwIGz0Xq1' },
+  { id: 'this-week-in-bitcoin', feedUrl: 'https://feeds.jupiterbroadcasting.com/twib' },
   { id: 'bitcast', feedUrl: 'https://serve.podhome.fm/rss/50244b8d-e1ba-4474-8ae2-86b9688e5c78' },
   { id: 'tangents', feedUrl: 'https://serve.podhome.fm/rss/9cae0ad6-8f59-493e-b74b-85e389eccada' },
   { id: 'opt-out', feedUrl: 'https://rss.buzzsprout.com/1790481.rss' },
