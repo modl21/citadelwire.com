@@ -441,7 +441,7 @@ export function buildDefaultOgSvg() {
 
   <!-- Bottom footer bar -->
   <line x1="64" y1="538" x2="${OG_WIDTH - 64}" y2="538" stroke="#1e2638" stroke-width="1"/>
-  <text x="64" y="588" font-family="Inter" font-size="17" font-weight="700" fill="#95a4bc" letter-spacing="1.4">GLOBAL NEWS  ·  MARKETS  ·  TECH  ·  RSS</text>
+  <text x="64" y="588" font-family="Inter" font-size="17" font-weight="700" fill="#95a4bc" letter-spacing="1.4">GLOBAL NEWS  ·  MARKETS  ·  TECH</text>
   <text x="${OG_WIDTH - 64}" y="589" text-anchor="end" font-family="Inter" font-size="25" font-weight="800" fill="${accent}">citadelwire.com</text>
 </svg>`;
 }
