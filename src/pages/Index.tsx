@@ -310,7 +310,7 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
           </span>
         </a>
         <span className="text-muted-foreground/30 shrink-0">·</span>
-        <span className="text-white font-bold min-w-0 sm:whitespace-nowrap">independent high signal global news and markets</span>
+        <span className="text-white font-bold min-w-0 sm:whitespace-nowrap">independent global news, markets, and tech</span>
         <a
           href="https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ"
           target="_blank"
