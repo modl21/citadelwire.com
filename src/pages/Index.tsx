@@ -311,14 +311,12 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
         </a>
         <span className="text-muted-foreground/30 shrink-0">·</span>
         <span className="text-white font-bold min-w-0 sm:whitespace-nowrap">independent global news, markets, and tech</span>
-        <a
-          href="https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ"
-          target="_blank"
-          rel="noopener noreferrer"
+        <Link
+          to="/simplex"
           className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[10px] sm:tracking-wide"
         >
           Join our SimpleX channel
-        </a>
+        </Link>
       </div>
     </div>
   );
