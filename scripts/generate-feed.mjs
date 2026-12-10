@@ -2052,6 +2052,19 @@ function getExistingPostSlugs() {
     .map((entry) => entry.name);
 }
 
+function copyDirRecursive(srcDir, dstDir) {
+  mkdirSync(dstDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = resolve(srcDir, entry.name);
+    const dstPath = resolve(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, dstPath);
+    } else if (entry.isFile()) {
+      copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
 function syncPublicFeedsToDist() {
   if (!existsSync(DIST_DIR)) return;
 
@@ -2083,11 +2096,7 @@ function syncPublicFeedsToDist() {
   for (const dirName of ['feed', 'archive']) {
     const publicSubDir = resolve(PUBLIC_DIR, dirName);
     if (existsSync(publicSubDir)) {
-      const distSubDir = resolve(DIST_DIR, dirName);
-      mkdirSync(distSubDir, { recursive: true });
-      for (const file of readdirSync(publicSubDir)) {
-        copyFileSync(resolve(publicSubDir, file), resolve(distSubDir, file));
-      }
+      copyDirRecursive(publicSubDir, resolve(DIST_DIR, dirName));
     }
   }
 }

@@ -3,10 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import type { MarketData } from '@/hooks/useMarketData';
 import {
   fetchDailyPriceArchive,
+  fetchMarketPriceShard,
   fetchMarketsSnapshot,
   getMarketSnapshotKey,
   isMarketsSnapshotFresh,
   sliceArchiveDailySeries,
+  sliceDailyPoints,
 } from '@/lib/marketsSnapshot';
 
 const CORS_PROXY = 'https://proxy.shakespeare.diy/?url=';
@@ -1250,6 +1252,38 @@ export function useCoinChart(market: HyperliquidMarketConfig, days: number, enab
         return staticSeries;
       }
 
+      // Sharded daily archive path for all ~250+ swappable Hyperliquid markets on 6M/1Y/5Y:
+      // load the tiny per-market shard (/archive/prices/<slug>.json) and top off only the last
+      // 14 days from Hyperliquid so Yahoo Finance proxy fallback is never needed once indexed.
+      if (!snapshotKey && days >= 180) {
+        const shard = await fetchMarketPriceShard(market.coin);
+        if (shard && shard.daily.length >= 2) {
+          const endTime = Date.now();
+          const recentHlCandles = await postHyperliquidInfo<HyperliquidCandle[]>({
+            type: 'candleSnapshot',
+            req: {
+              coin: market.coin,
+              interval: '1d',
+              startTime: endTime - 14 * DAY_MS,
+              endTime,
+            },
+          }).catch(() => [] as HyperliquidCandle[]);
+          const recentHl = recentHlCandles
+            .map((candle) => [candle.t, Number(candle.c)] as [number, number])
+            .filter(([, close]) => Number.isFinite(close) && close > 0);
+          const merged = stitchYahooWithHyperliquid(shard.daily, recentHl);
+          const sliced = sliceDailyPoints(merged, days);
+          const needsYahooFallback =
+            days > 365 &&
+            Boolean(market.yahooSymbol) &&
+            !shard.yahooBackfilledAt &&
+            merged.length < 365;
+          if (sliced && sliced.length >= 2 && !needsYahooFallback) {
+            return sliced;
+          }
+        }
+      }
+
       // Multi-year spans (>1Y): stitch Hyperliquid 1d candles on top of Yahoo 5Y backfill
       // so Hyperliquid is used for all available history and Yahoo only fills older gaps.
       if (days > 365 && market.yahooSymbol) {
@@ -1459,8 +1493,34 @@ async function fetchHistoricalClose(
   }
 }
 
+function findShardCloseDaysAgo(daily: number[][], daysAgo: number, nowMs: number): number | null {
+  const targetMs = nowMs - daysAgo * DAY_MS;
+  const maxDiffMs = daysAgo >= 365 ? 7 * DAY_MS : 4 * DAY_MS;
+  let best: number | null = null;
+  let bestDiff = Infinity;
+  for (const [ts, close] of daily) {
+    const diff = Math.abs(ts - targetMs);
+    if (diff < bestDiff && diff <= maxDiffMs) {
+      bestDiff = diff;
+      best = close;
+    }
+  }
+  return best;
+}
+
 async function fetchStatsForMarket(market: HyperliquidMarketConfig, hasStatic5y: boolean): Promise<CoinStats> {
   const now = Date.now();
+  const shard = !hasStatic5y && !getMarketSnapshotKey(market.coin)
+    ? await fetchMarketPriceShard(market.coin)
+    : null;
+  const shardDaily = shard?.daily ?? null;
+  const shardClose1y = shardDaily ? findShardCloseDaysAgo(shardDaily, 365, now) : null;
+  const shardClose5y = shardDaily ? findShardCloseDaysAgo(shardDaily, 1825, now) : null;
+  const shardHasFullLongHistory = Boolean(
+    shard &&
+      (shard.yahooBackfilledAt || (!market.yahooSymbol && shard.hlBackfilledAt)),
+  );
+
   const [metaAndContexts, candles, close7dAgo, close30dAgo, close1yAgo, yahoo5y] = await Promise.all([
     postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({
       type: 'metaAndAssetCtxs',
@@ -1477,9 +1537,15 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig, hasStatic5y:
     }),
     fetchHistoricalClose(market, now - (7 * DAY_MS) - (60 * 60 * 1000), now - (7 * DAY_MS) + (60 * 60 * 1000), '1h'),
     // Fetch a small daily slice around 30 days ago (handles weekend gaps) instead of 720 hourly candles.
-    fetchHistoricalClose(market, now - (31 * DAY_MS), now - (27 * DAY_MS), '1d'),
-    fetchHistoricalClose(market, now - (366 * DAY_MS), now - (360 * DAY_MS), '1d'),
-    !hasStatic5y && market.yahooSymbol ? fetchYahooDaily5y(market.yahooSymbol) : Promise.resolve([]),
+    shardDaily
+      ? Promise.resolve(findShardCloseDaysAgo(shardDaily, 30, now))
+      : fetchHistoricalClose(market, now - (31 * DAY_MS), now - (27 * DAY_MS), '1d'),
+    shardClose1y !== null || shardHasFullLongHistory
+      ? Promise.resolve(shardClose1y)
+      : fetchHistoricalClose(market, now - (366 * DAY_MS), now - (360 * DAY_MS), '1d'),
+    !hasStatic5y && !shardHasFullLongHistory && market.yahooSymbol
+      ? fetchYahooDaily5y(market.yahooSymbol)
+      : Promise.resolve([]),
   ]);
 
   const [meta, contexts] = metaAndContexts;
@@ -1495,10 +1561,13 @@ async function fetchStatsForMarket(market: HyperliquidMarketConfig, hasStatic5y:
   const lows = candles.map((candle) => Number(candle.l)).filter((value) => Number.isFinite(value) && value > 0);
   const effectiveClose1yAgo =
     close1yAgo ??
+    shardClose1y ??
     (yahoo5y.length >= 2
       ? yahoo5y.find(([ts]) => ts >= now - 372 * DAY_MS)?.[1] ?? null
       : null);
-  const close5yAgo = yahoo5y.length >= 2 ? yahoo5y[0][1] : null;
+  const close5yAgo =
+    shardClose5y ??
+    (yahoo5y.length >= 2 ? yahoo5y[0][1] : null);
 
   return {
     currentPrice,

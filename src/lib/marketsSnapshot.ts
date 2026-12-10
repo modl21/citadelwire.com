@@ -133,3 +133,79 @@ export function sliceArchiveDailySeries(
 
   return sliced.length >= 2 ? sliced : null;
 }
+
+export interface MarketPriceShard {
+  version: number;
+  coin: string;
+  yahoo?: string;
+  updatedAt: number;
+  hlBackfilledAt?: number;
+  yahooBackfilledAt?: number;
+  daily: number[][];
+}
+
+export function getPriceShardSlug(coin: string): string {
+  return coin
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+const SHARD_CACHE_TTL_MS = 30 * 60 * 1000;
+const cachedShardPromises = new Map<string, { fetchedAt: number; promise: Promise<MarketPriceShard | null> }>();
+
+/**
+ * Lazily fetch an individual sharded Hyperliquid daily price archive
+ * (/archive/prices/<slug>.json) on demand when a user swaps in a market.
+ */
+export function fetchMarketPriceShard(coin: string): Promise<MarketPriceShard | null> {
+  const slug = getPriceShardSlug(coin);
+  if (!slug) return Promise.resolve(null);
+
+  const now = Date.now();
+  const cached = cachedShardPromises.get(slug);
+  if (cached && now - cached.fetchedAt < SHARD_CACHE_TTL_MS) {
+    return cached.promise;
+  }
+
+  const promise = fetch(`/archive/prices/${encodeURIComponent(slug)}.json`, {
+    signal: AbortSignal.timeout(5000),
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data: unknown) => {
+      if (!data || typeof data !== 'object') return null;
+      const candidate = data as Partial<MarketPriceShard>;
+      if (!Array.isArray(candidate.daily) || candidate.daily.length < 2) return null;
+      const validDaily = candidate.daily.filter(
+        (pt): pt is [number, number] =>
+          Array.isArray(pt) &&
+          typeof pt[0] === 'number' &&
+          typeof pt[1] === 'number' &&
+          Number.isFinite(pt[1]) &&
+          pt[1] > 0,
+      );
+      if (validDaily.length < 2) return null;
+      return {
+        version: typeof candidate.version === 'number' ? candidate.version : 1,
+        coin: typeof candidate.coin === 'string' ? candidate.coin : coin,
+        yahoo: typeof candidate.yahoo === 'string' ? candidate.yahoo : undefined,
+        updatedAt: typeof candidate.updatedAt === 'number' ? candidate.updatedAt : 0,
+        hlBackfilledAt: typeof candidate.hlBackfilledAt === 'number' ? candidate.hlBackfilledAt : undefined,
+        yahooBackfilledAt: typeof candidate.yahooBackfilledAt === 'number' ? candidate.yahooBackfilledAt : undefined,
+        daily: validDaily,
+      };
+    })
+    .catch(() => null);
+
+  cachedShardPromises.set(slug, { fetchedAt: now, promise });
+  return promise;
+}
+
+export function sliceDailyPoints(points: number[][] | null | undefined, days: number): number[][] | null {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const cutoff = Date.now() - days * DAY_MS;
+  const sliced = points.filter((pt) => pt[0] >= cutoff);
+  return sliced.length >= 2 ? sliced : points.slice(-Math.min(points.length, days));
+}
+

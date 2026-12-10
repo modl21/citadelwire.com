@@ -58,6 +58,7 @@ jobs:
             public/posts
             public/og-default.png
             public/og-donate.png
+            public/og-simplex.png
           key: og-cards-${{ hashFiles('scripts/og-card.mjs', 'scripts/fonts/*') }}-${{ github.run_id }}
           restore-keys: |
             og-cards-${{ hashFiles('scripts/og-card.mjs', 'scripts/fonts/*') }}-
@@ -85,6 +86,10 @@ jobs:
             git -C /tmp/archive-repo remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           fi
           cp -f public/archive/*.json /tmp/archive-repo/
+          if [ -d public/archive/prices ]; then
+            mkdir -p /tmp/archive-repo/prices
+            cp -f public/archive/prices/*.json /tmp/archive-repo/prices/
+          fi
           git -C /tmp/archive-repo config user.name "citadelwire-bot"
           git -C /tmp/archive-repo config user.email "bot@citadelwire.com"
           git -C /tmp/archive-repo add -A

@@ -12,6 +12,90 @@ const MARKET_DEFS = [
   { key: 'US10Y', coin: 'para:10Y', dex: 'para', yahoo: '^TNX', decimals: 4 },
 ];
 
+const CORE_COINS_SET = new Set(MARKET_DEFS.map((m) => m.coin));
+
+// Curated swappable Hyperliquid markets with one-time Yahoo 5Y backfill symbols
+// (mirrors MARKET_CATALOG in src/lib/chartUtils.ts). After one-time backfill,
+// Hyperliquid is the sole ongoing daily source.
+const CURATED_SWAPPABLE_ORDER = [
+  { coin: 'xyz:XYZ100', yahoo: '^NDX' },
+  { coin: 'para:2Y', yahoo: '^IRX' },
+  { coin: 'para:30Y', yahoo: '^TYX' },
+  { coin: 'para:BTCD' },
+  { coin: 'xyz:EUR', yahoo: 'EURUSD=X' },
+  { coin: 'xyz:JPY', yahoo: 'JPY=X' },
+  { coin: 'xyz:SILVER', yahoo: 'SI=F' },
+  { coin: 'xyz:CL', yahoo: 'CL=F' },
+  { coin: 'xyz:COPPER', yahoo: 'HG=F' },
+  { coin: 'xyz:NATGAS', yahoo: 'NG=F' },
+  { coin: 'xyz:URANIUM', yahoo: 'URA' },
+  { coin: 'xyz:PLATINUM', yahoo: 'PL=F' },
+  { coin: 'xyz:PALLADIUM', yahoo: 'PA=F' },
+  { coin: 'xyz:ALUMINIUM', yahoo: 'ALI=F' },
+  { coin: 'xyz:NVDA', yahoo: 'NVDA' },
+  { coin: 'xyz:TSLA', yahoo: 'TSLA' },
+  { coin: 'xyz:AAPL', yahoo: 'AAPL' },
+  { coin: 'xyz:MSFT', yahoo: 'MSFT' },
+  { coin: 'xyz:GOOGL', yahoo: 'GOOGL' },
+  { coin: 'xyz:AMZN', yahoo: 'AMZN' },
+  { coin: 'xyz:META', yahoo: 'META' },
+  { coin: 'xyz:AMD', yahoo: 'AMD' },
+  { coin: 'xyz:INTC', yahoo: 'INTC' },
+  { coin: 'xyz:MU', yahoo: 'MU' },
+  { coin: 'xyz:ORCL', yahoo: 'ORCL' },
+  { coin: 'xyz:MSTR', yahoo: 'MSTR' },
+  { coin: 'xyz:COIN', yahoo: 'COIN' },
+  { coin: 'xyz:HOOD', yahoo: 'HOOD' },
+  { coin: 'xyz:PLTR', yahoo: 'PLTR' },
+  { coin: 'xyz:TSM', yahoo: 'TSM' },
+  { coin: 'xyz:CRWV', yahoo: 'CRWV' },
+  { coin: 'xyz:CRCL', yahoo: 'CRCL' },
+  { coin: 'xyz:NBIS', yahoo: 'NBIS' },
+  { coin: 'xyz:ANT' },
+  { coin: 'xyz:SPCX' },
+  { coin: 'xyz:SOXL', yahoo: 'SOXL' },
+  { coin: 'HYPE', yahoo: 'HYPE32196-USD' },
+  { coin: 'ZEC', yahoo: 'ZEC-USD' },
+  { coin: 'XMR', yahoo: 'XMR-USD' },
+  { coin: 'ETH', yahoo: 'ETH-USD' },
+  { coin: 'SOL', yahoo: 'SOL-USD' },
+  { coin: 'XRP', yahoo: 'XRP-USD' },
+  { coin: 'NEAR', yahoo: 'NEAR-USD' },
+  { coin: 'DOGE', yahoo: 'DOGE-USD' },
+  { coin: 'BNB', yahoo: 'BNB-USD' },
+  { coin: 'AAVE', yahoo: 'AAVE-USD' },
+  { coin: 'LTC', yahoo: 'LTC-USD' },
+  { coin: 'BCH', yahoo: 'BCH-USD' },
+];
+
+const CURATED_INDEX_BY_COIN = new Map(
+  CURATED_SWAPPABLE_ORDER.map((item, idx) => [item.coin, { idx, yahoo: item.yahoo }]),
+);
+
+const DEFAULT_MAX_SHARD_BACKFILLS_PER_RUN = 8;
+const SHARD_STAGGER_DELAY_MS = 250;
+
+function getPriceShardSlug(coin) {
+  return String(coin)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function roundSmart(value) {
+  if (!Number.isFinite(value)) return value;
+  const abs = Math.abs(value);
+  if (abs >= 100) return roundVal(value, 2);
+  if (abs >= 1) return roundVal(value, 4);
+  if (abs >= 0.01) return roundVal(value, 5);
+  return Number(value.toPrecision(6));
+}
+
+function sleep(ms) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
 const SHORT_SPANS = [
   { days: 1, interval: '1h' },
   { days: 7, interval: '4h' },
@@ -502,4 +586,298 @@ export async function prefetchMarkets(publicDir, archiveDir) {
     const summaryCounts = MARKET_DEFS.map((m) => `${m.key}:${nextDaily[m.key]?.length ?? 0}d`).join(', ');
     console.log(`Wrote public/markets.json + public/archive/prices.json (${summaryCounts}, HASHRATE:${nextDaily.HASHRATE?.length ?? 0}d)`);
   }
+
+  // Update sharded daily archives for all remaining Hyperliquid markets (staggered 1-time backfill + 0-extra-call UTC rollover)
+  await updateAllHyperliquidPriceShards(archiveDir, perpByDex, nowMs);
+}
+
+function mergeDailySeriesSmart(existingPoints, yahooPoints, primaryPoints) {
+  const byDay = new Map();
+
+  for (const pt of existingPoints || []) {
+    if (Array.isArray(pt) && typeof pt[0] === 'number' && typeof pt[1] === 'number' && pt[1] > 0) {
+      byDay.set(utcDateKey(pt[0]), [startOfUtcDayMs(pt[0]), roundSmart(pt[1])]);
+    }
+  }
+
+  for (const [tsMs, val] of yahooPoints || []) {
+    if (typeof tsMs === 'number' && typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      const key = utcDateKey(tsMs);
+      if (!byDay.has(key)) {
+        byDay.set(key, [startOfUtcDayMs(tsMs), roundSmart(val)]);
+      }
+    }
+  }
+
+  for (const [tsMs, val] of primaryPoints || []) {
+    if (typeof tsMs === 'number' && typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      byDay.set(utcDateKey(tsMs), [startOfUtcDayMs(tsMs), roundSmart(val)]);
+    }
+  }
+
+  return Array.from(byDay.values()).sort((a, b) => a[0] - b[0]);
+}
+
+function readShardFile(shardPath) {
+  if (!existsSync(shardPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(shardPath, 'utf-8'));
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.daily)) {
+      return parsed;
+    }
+  } catch {
+    // Corrupted shard will be regenerated cleanly
+  }
+  return null;
+}
+
+async function fetchHyperliquidDailyAll(coin, nowMs) {
+  try {
+    const candles = await postHyperliquid(
+      {
+        type: 'candleSnapshot',
+        req: {
+          coin,
+          interval: '1d',
+          startTime: nowMs - 1825 * DAY_MS,
+          endTime: nowMs,
+        },
+      },
+      9000,
+    );
+    if (!Array.isArray(candles)) return { ok: false, points: [] };
+    const points = candles
+      .map((c) => [c.t, Number(c.c)])
+      .filter(([ts, close]) => typeof ts === 'number' && Number.isFinite(close) && close > 0);
+    return { ok: true, points };
+  } catch {
+    return { ok: false, points: [] };
+  }
+}
+
+async function fetchYahooDailyWithStatus(symbol, range = '5y') {
+  try {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`;
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; CitadelWireBot/1.0; +https://citadelwire.com)',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 404 || res.status === 400) {
+      return { ok: true, points: [] };
+    }
+    if (!res.ok) return { ok: false, points: [] };
+    const data = await res.json();
+    const result = data?.chart?.result?.[0];
+    const timestamps = result?.timestamp;
+    const closes = result?.indicators?.quote?.[0]?.close;
+    if (!Array.isArray(timestamps) || !Array.isArray(closes)) {
+      return { ok: true, points: [] };
+    }
+
+    const points = [];
+    for (let i = 0; i < timestamps.length; i++) {
+      const ts = timestamps[i];
+      const close = closes[i];
+      if (typeof ts === 'number' && typeof close === 'number' && Number.isFinite(close) && close > 0) {
+        points.push([startOfUtcDayMs(ts * 1000), close]);
+      }
+    }
+    return { ok: true, points };
+  } catch {
+    return { ok: false, points: [] };
+  }
+}
+
+/**
+ * Maintain sharded per-market daily archives in public/archive/prices/<slug>.json
+ * for ALL Hyperliquid markets across main, xyz, and para DEXes:
+ * - Pass 1 (0 extra API calls): once a UTC day completes, appends yesterday's
+ *   prevDayPx from the already-fetched metaAndAssetCtxs response to every indexed shard.
+ * - Pass 2 (staggered 1-time backfill): backfills up to MAX_SHARD_BACKFILLS_PER_RUN
+ *   unindexed markets per build (curated first, then by 24h volume) with a 250ms delay
+ *   so we never hit Hyperliquid or Yahoo rate limits. Once backfilled, Yahoo and
+ *   candleSnapshot are never called again for that market.
+ */
+async function updateAllHyperliquidPriceShards(archiveDir, perpByDex, nowMs) {
+  const shardsDir = resolve(archiveDir, 'prices');
+  mkdirSync(shardsDir, { recursive: true });
+
+  const envLimit = Number.parseInt(process.env.BACKFILL_PRICES_LIMIT || '', 10);
+  const maxBackfills =
+    Number.isFinite(envLimit) && envLimit >= 0 ? envLimit : DEFAULT_MAX_SHARD_BACKFILLS_PER_RUN;
+
+  // Collect all live non-core Hyperliquid markets from the 3 already-fetched DEX snapshots
+  const liveMarkets = [];
+  const seenCoins = new Set();
+
+  for (const [dex, pair] of Object.entries(perpByDex)) {
+    if (!Array.isArray(pair) || !Array.isArray(pair[0]?.universe) || !Array.isArray(pair[1])) continue;
+    const [meta, contexts] = pair;
+    for (let i = 0; i < meta.universe.length; i++) {
+      const coin = meta.universe[i]?.name;
+      if (!coin || CORE_COINS_SET.has(coin) || seenCoins.has(coin)) continue;
+      seenCoins.add(coin);
+
+      const ctx = contexts[i];
+      const markPx = parseNumber(ctx?.midPx) ?? parseNumber(ctx?.markPx) ?? parseNumber(ctx?.oraclePx);
+      const prevDayPx = parseNumber(ctx?.prevDayPx);
+      const volume24h = parseNumber(ctx?.dayNtlVlm) ?? 0;
+      if ((markPx === null || markPx <= 0) && (prevDayPx === null || prevDayPx <= 0)) continue;
+
+      const curated = CURATED_INDEX_BY_COIN.get(coin);
+      liveMarkets.push({
+        coin,
+        slug: getPriceShardSlug(coin),
+        dex,
+        markPx,
+        prevDayPx,
+        volume24h,
+        yahoo: curated?.yahoo ?? null,
+        curatedIdx: curated ? curated.idx : Number.MAX_SAFE_INTEGER,
+      });
+    }
+  }
+
+  if (liveMarkets.length === 0) return;
+
+  const yesterdayUtcMs = startOfUtcDayMs(nowMs) - DAY_MS;
+  const yesterdayKey = utcDateKey(yesterdayUtcMs);
+
+  let rolledOverCount = 0;
+  let backfilledCount = 0;
+  let indexedCount = 0;
+  const pendingBackfill = [];
+  const manifestMarkets = [];
+
+  // Pass 1: zero-API-call UTC daily rollover for existing shards + collect backfill queue
+  for (const market of liveMarkets) {
+    const shardPath = resolve(shardsDir, `${market.slug}.json`);
+    const shard = readShardFile(shardPath);
+
+    const needsHl = !shard?.hlBackfilledAt;
+    const needsYahoo = Boolean(market.yahoo && !shard?.yahooBackfilledAt);
+
+    if (needsHl || needsYahoo) {
+      pendingBackfill.push({ market, shardPath, shard, needsHl, needsYahoo });
+    }
+
+    if (shard && shard.daily.length > 0) {
+      indexedCount++;
+      // Only write when yesterday's completed UTC day isn't recorded yet (max 1 write/day)
+      const hasYesterday = shard.daily.some(([ts]) => utcDateKey(ts) === yesterdayKey);
+      const dayPrice = market.prevDayPx ?? market.markPx;
+      if (!hasYesterday && dayPrice !== null && dayPrice > 0) {
+        const updatedDaily = mergeDailySeriesSmart(shard.daily, [], [[yesterdayUtcMs, dayPrice]]);
+        const updatedShard = {
+          ...shard,
+          coin: market.coin,
+          ...(market.yahoo ? { yahoo: market.yahoo } : {}),
+          updatedAt: nowMs,
+          daily: updatedDaily,
+        };
+        writeFileSync(shardPath, JSON.stringify(updatedShard), 'utf-8');
+        rolledOverCount++;
+      }
+    }
+  }
+
+  // Sort backfill queue: curated markets in catalog order first, then highest 24h volume
+  pendingBackfill.sort((a, b) => {
+    if (a.market.curatedIdx !== b.market.curatedIdx) {
+      return a.market.curatedIdx - b.market.curatedIdx;
+    }
+    return b.market.volume24h - a.market.volume24h;
+  });
+
+  // Pass 2: Staggered 1-time historical backfill within per-build budget
+  const batch = pendingBackfill.slice(0, maxBackfills);
+  for (let i = 0; i < batch.length; i++) {
+    const { market, shardPath, shard, needsHl, needsYahoo } = batch[i];
+    if (i > 0) await sleep(SHARD_STAGGER_DELAY_MS);
+
+    let hlPoints = [];
+    let hlDone = Boolean(shard?.hlBackfilledAt);
+    if (needsHl) {
+      const hlRes = await fetchHyperliquidDailyAll(market.coin, nowMs);
+      if (hlRes.ok) {
+        hlPoints = hlRes.points;
+        hlDone = true;
+      }
+    }
+
+    let yahooPoints = [];
+    let yahooDone = Boolean(shard?.yahooBackfilledAt);
+    if (needsYahoo && market.yahoo) {
+      await sleep(150);
+      const yahooRes = await fetchYahooDailyWithStatus(market.yahoo, '5y');
+      if (yahooRes.ok) {
+        yahooPoints = yahooRes.points;
+        yahooDone = true;
+      }
+    }
+
+    // Include yesterday's finalized price from metaAndAssetCtxs as fallback anchor
+    const dayPrice = market.prevDayPx ?? market.markPx;
+    const anchorPoints = dayPrice !== null && dayPrice > 0 ? [[yesterdayUtcMs, dayPrice]] : [];
+    const mergedDaily = mergeDailySeriesSmart(
+      shard?.daily ?? [],
+      yahooPoints,
+      [...anchorPoints, ...hlPoints],
+    );
+
+    if (mergedDaily.length > 0 || hlDone || yahooDone) {
+      const wasNew = !shard || shard.daily.length === 0;
+      const nextShard = {
+        version: 1,
+        coin: market.coin,
+        ...(market.yahoo ? { yahoo: market.yahoo } : {}),
+        updatedAt: nowMs,
+        ...(hlDone ? { hlBackfilledAt: shard?.hlBackfilledAt ?? nowMs } : {}),
+        ...(yahooDone ? { yahooBackfilledAt: shard?.yahooBackfilledAt ?? nowMs } : {}),
+        daily: mergedDaily,
+      };
+      writeFileSync(shardPath, JSON.stringify(nextShard), 'utf-8');
+      backfilledCount++;
+      if (wasNew && mergedDaily.length > 0) indexedCount++;
+    }
+  }
+
+  // Write compact shard manifest only when shards were added/updated (avoids noisy 15m archive commits)
+  const manifestPath = resolve(shardsDir, 'index.json');
+  if (backfilledCount > 0 || rolledOverCount > 0 || !existsSync(manifestPath)) {
+    for (const market of liveMarkets) {
+      const shard = readShardFile(resolve(shardsDir, `${market.slug}.json`));
+      if (shard && shard.daily.length > 0) {
+        manifestMarkets.push({
+          coin: market.coin,
+          slug: market.slug,
+          days: shard.daily.length,
+          from: shard.daily[0][0],
+          to: shard.daily[shard.daily.length - 1][0],
+        });
+      }
+    }
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        updatedAt: nowMs,
+        totalLiveMarkets: liveMarkets.length,
+        indexedCount: manifestMarkets.length,
+        pendingBackfillCount: Math.max(0, pendingBackfill.length - backfilledCount),
+        markets: manifestMarkets,
+      }),
+      'utf-8',
+    );
+  }
+
+  console.log(
+    `Hyperliquid price shards: ${indexedCount}/${liveMarkets.length} indexed ` +
+      `(+${backfilledCount} backfilled, ${rolledOverCount} daily rollovers, ` +
+      `${Math.max(0, pendingBackfill.length - backfilledCount)} pending)`,
+  );
 }
