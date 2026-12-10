@@ -252,7 +252,7 @@ function renderCardShell({ palette, metaText, bodySvg, marketTicks }) {
 
   <!-- Footer -->
   <line x1="64" y1="552" x2="${OG_WIDTH - 64}" y2="552" stroke="#222d42" stroke-width="1"/>
-  <text x="64" y="592" font-family="Inter" font-size="15" font-weight="600" fill="#8f9db5" letter-spacing="1.6">HIGH SIGNAL NEWS  ·  NO ADS  ·  NO PAYWALLS</text>
+  <text x="64" y="592" font-family="Inter" font-size="15" font-weight="600" fill="#8f9db5" letter-spacing="1.6">HIGH SIGNAL NEWS  ·  NO TRACKERS  ·  NO PAYWALLS</text>
   <text x="${OG_WIDTH - 64}" y="593" text-anchor="end" font-family="Inter" font-size="20" font-weight="800" fill="${palette.accent}">citadelwire.com</text>
 </svg>`;
 }
@@ -429,7 +429,7 @@ export function buildDefaultOgSvg() {
   <text x="64" y="352" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">global news covering</text>
   <text x="64" y="396" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">geopolitics, markets, and tech.</text>
 
-  <text x="64" y="466" font-family="Inter" font-size="21" font-weight="600" fill="#9aa8bf">120+ sources  ·  No ads  ·  No paywalls</text>
+  <text x="64" y="466" font-family="Inter" font-size="21" font-weight="600" fill="#9aa8bf">120+ sources  ·  No trackers  ·  No paywalls</text>
 
   <!-- Vertical editorial rule -->
   <line x1="668" y1="130" x2="668" y2="510" stroke="#1e2638" stroke-width="1"/>
@@ -453,7 +453,7 @@ export function buildDonateOgSvg() {
     <text x="64" y="240" font-family="Inter" font-size="60" font-weight="800" fill="#ffffff" letter-spacing="-1.2">Support CITADEL WIRE</text>
     <text x="64" y="305" font-family="Inter" font-size="28" font-weight="600" fill="#cbd5e1">Independent, high signal news — funded by readers like you.</text>
     <text x="64" y="374" font-family="Inter" font-size="21" font-weight="400" fill="#8e9ab0">Donate with Bitcoin Lightning, Bitcoin On-Chain, Monero, or Crypto.</text>
-    <text x="64" y="412" font-family="Inter" font-size="21" font-weight="400" fill="#8e9ab0">No ads · No sponsors · No clickbait · Best AI models available</text>
+    <text x="64" y="412" font-family="Inter" font-size="21" font-weight="400" fill="#8e9ab0">No trackers · No sponsors · No clickbait · Best AI models available</text>
   `;
   return renderCardShell({
     palette: { ...palette, label: 'READER FUNDED' },
@@ -473,7 +473,7 @@ export function buildSimplexOgSvg() {
     { label: 'ACCOUNTS', value: 'None required' },
     { label: 'IDENTIFIERS', value: 'Zero user IDs' },
     { label: 'CADENCE', value: 'Hourly + Briefings' },
-    { label: 'ACCESS', value: 'Free · No ads' },
+    { label: 'ACCESS', value: 'Free · No trackers' },
   ];
 
   const rowsSvg = details
@@ -519,7 +519,7 @@ export function buildSimplexOgSvg() {
 
   <!-- Bottom footer bar -->
   <line x1="64" y1="538" x2="${OG_WIDTH - 64}" y2="538" stroke="#1e2638" stroke-width="1"/>
-  <text x="64" y="588" font-family="Inter" font-size="17" font-weight="700" fill="#95a4bc" letter-spacing="1.4">PRIVATE DELIVERY  ·  NO ADS  ·  NO PAYWALLS</text>
+  <text x="64" y="588" font-family="Inter" font-size="17" font-weight="700" fill="#95a4bc" letter-spacing="1.4">PRIVATE DELIVERY  ·  NO TRACKERS  ·  NO PAYWALLS</text>
   <text x="${OG_WIDTH - 64}" y="589" text-anchor="end" font-family="Inter" font-size="24" font-weight="800" fill="${sky}">citadelwire.com/simplex</text>
 </svg>`;
 }
