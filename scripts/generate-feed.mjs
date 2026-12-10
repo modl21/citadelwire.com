@@ -35,7 +35,7 @@ const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d58604
 const SITE_URL = 'https://citadelwire.com';
 const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
 const SIMPLEX_CHANNEL_URL = 'https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ';
-const OG_IMAGE = `${SITE_URL}/og-default.png?v=6`;
+const OG_IMAGE = `${SITE_URL}/og-default.png?v=7`;
 const OG_CARD_LIMIT = 250;
 const MAX_CACHED_POST_DIRS = 600;
 const LATEST_SNAPSHOT_LIMIT = 100;
@@ -1304,7 +1304,7 @@ function buildLlmsTxt(entries) {
 
 > ${SITE_DESCRIPTION}
 
-CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, and Markdown. There are no trackers, no sponsors, and no paywalls.
+CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, and Markdown. There are no sponsors and no paywalls.
 
 ## Live & Machine-Readable Feeds
 
@@ -1718,7 +1718,7 @@ function buildAboutStaticBody() {
   return `<main style="max-width:42rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65">
       <nav style="margin-bottom:1rem;font-size:0.85rem"><a href="/" style="color:#f59e0b;font-weight:700;text-decoration:none">CITADEL WIRE</a> · <a href="/briefings" style="color:inherit;opacity:0.8">Briefings</a> · <a href="/donate" style="color:inherit;opacity:0.8">Donate</a></nav>
       <h1 style="font-size:1.75rem;font-weight:900;margin:0 0 0.75rem">About CITADEL WIRE</h1>
-      <p>${escapeHtml(SITE_DESCRIPTION)} Curated by ODELL on dedicated hardware connected via Starlink, with no trackers, no sponsors, and no paywalls.</p>
+      <p>${escapeHtml(SITE_DESCRIPTION)} Curated by ODELL on dedicated hardware connected via Starlink, with no sponsors and no paywalls.</p>
       <h2>Editions &amp; Publication Schedule</h2>
       <ul>${editionItems}</ul>
       <h2>Open Feeds &amp; AI Agent Access</h2>
@@ -1738,7 +1738,7 @@ function buildDonateStaticBody() {
   return `<main style="max-width:36rem;margin:0 auto;padding:2rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65">
       <nav style="margin-bottom:1rem;font-size:0.85rem"><a href="/" style="color:#f59e0b;font-weight:700;text-decoration:none">CITADEL WIRE</a> · <a href="/about" style="color:inherit;opacity:0.8">About</a></nav>
       <h1 style="font-size:1.75rem;font-weight:900;margin:0 0 0.75rem">Support CITADEL WIRE</h1>
-      <p>Support independent, high signal global news with Bitcoin Lightning, on-chain Bitcoin, Monero, or crypto. No trackers, no sponsors, no paywalls.</p>
+      <p>Support independent, high signal global news with Bitcoin Lightning, on-chain Bitcoin, Monero, or crypto. No sponsors, no paywalls.</p>
     </main>`;
 }
 
@@ -1873,7 +1873,7 @@ function buildDonateHtml(appHtml) {
   const html = withCanonicalMeta(
     applyPostMeta(appHtml, {
       title: 'Support CITADEL WIRE',
-      description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No trackers, no sponsors, no paywalls.',
+      description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No sponsors, no paywalls.',
       url: `${SITE_URL}/donate`,
       image: donateImage,
       imageAlt: 'Support CITADEL WIRE — Independent, high signal news',

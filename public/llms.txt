@@ -2,7 +2,7 @@
 
 > Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7 with hourly wires, briefings, and RSS.
 
-CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, and Markdown. There are no trackers, no sponsors, and no paywalls.
+CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, and Markdown. There are no sponsors and no paywalls.
 
 ## Live & Machine-Readable Feeds
 
