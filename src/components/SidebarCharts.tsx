@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   Bitcoin,
   Check,
+  ChevronDown,
   Droplets,
   Gauge,
   Landmark,
@@ -474,29 +475,24 @@ function MarketChartCard({
       ref={ref}
       className="chart-rail-card rounded-xl border border-border/30 bg-card/80 overflow-hidden"
     >
-      {/* Compact Header */}
+      {/* Compact Header — ticker title acts as obvious symbol dropdown switcher */}
       <div className="shrink-0 px-2.5 py-1.5 border-b border-border/20 flex items-center gap-1.5">
-        {renderMarketIcon(item)}
-        <a
-          href={item.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[11px] font-semibold text-foreground/90 hover:text-foreground transition-colors truncate"
-        >
-          {item.title}
-        </a>
-        <span className="text-[9px] text-muted-foreground/40 ml-auto shrink-0">
-          {item.unitLabel ?? (item.isYield ? 'Yield' : 'USD')}
-        </span>
         <button
           type="button"
           onClick={onSwap}
-          title={`Swap ${item.title} slot`}
+          title={`Swap ${item.title} chart (500+ Hyperliquid markets)`}
           aria-label={`Swap ${item.title} chart slot`}
-          className="rounded p-0.5 text-muted-foreground/40 hover:bg-muted/40 hover:text-foreground transition-colors shrink-0"
+          className="group/swap inline-flex items-center gap-1 min-w-0 rounded-md px-1.5 py-0.5 -ml-1.5 hover:bg-muted/60 transition-colors cursor-pointer"
         >
-          <ArrowLeftRight className="h-3 w-3" />
+          {renderMarketIcon(item)}
+          <span className="text-[11px] font-semibold text-foreground/95 group-hover/swap:text-foreground transition-colors truncate">
+            {item.title}
+          </span>
+          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground/65 group-hover/swap:text-amber-400 transition-colors" />
         </button>
+        <span className="text-[9px] text-muted-foreground/40 ml-auto shrink-0">
+          {item.unitLabel ?? (item.isYield ? 'Yield' : 'USD')}
+        </span>
         <button
           type="button"
           onClick={() => onExpand(item.key as ActiveChartKey)}
@@ -748,27 +744,22 @@ function MempoolHashrateCard({
       ref={ref}
       className="chart-rail-card rounded-xl border border-border/30 bg-card/80 overflow-hidden"
     >
-      {/* Compact Header */}
+      {/* Compact Header — Hashrate title acts as symbol dropdown switcher */}
       <div className="shrink-0 px-2.5 py-1.5 border-b border-border/20 flex items-center gap-1.5">
-        <Gauge className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-        <a
-          href="https://mempool.space/mining"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[11px] font-semibold text-foreground/90 hover:text-foreground transition-colors truncate"
-        >
-          Hashrate
-        </a>
-        <span className="text-[9px] text-muted-foreground/40 ml-auto shrink-0">EH/s</span>
         <button
           type="button"
           onClick={onSwap}
-          title="Swap Hashrate slot"
+          title="Swap Hashrate chart (500+ Hyperliquid markets)"
           aria-label="Swap Hashrate chart slot"
-          className="rounded p-0.5 text-muted-foreground/40 hover:bg-muted/40 hover:text-foreground transition-colors shrink-0"
+          className="group/swap inline-flex items-center gap-1 min-w-0 rounded-md px-1.5 py-0.5 -ml-1.5 hover:bg-muted/60 transition-colors cursor-pointer"
         >
-          <ArrowLeftRight className="h-3 w-3" />
+          <Gauge className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+          <span className="text-[11px] font-semibold text-foreground/95 group-hover/swap:text-foreground transition-colors truncate">
+            Hashrate
+          </span>
+          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground/65 group-hover/swap:text-amber-400 transition-colors" />
         </button>
+        <span className="text-[9px] text-muted-foreground/40 ml-auto shrink-0">EH/s</span>
       </div>
 
       {/* Auto-scaling Chart Area */}
@@ -880,6 +871,46 @@ function SidebarSlot({
   );
 }
 
+// ── Rail Swap Hint / Reset Bar ───────────────────────────────
+
+function RailSwapHint({
+  side,
+  hasCustomSlots,
+  onSwapDefault,
+  onResetAll,
+}: {
+  side: 'left' | 'right';
+  hasCustomSlots: boolean;
+  onSwapDefault: () => void;
+  onResetAll: () => void;
+}) {
+  return (
+    <div className="shrink-0 flex items-center justify-between gap-1.5 px-1 text-[9.5px] leading-none">
+      <button
+        type="button"
+        onClick={onSwapDefault}
+        className="inline-flex items-center gap-1 text-muted-foreground/65 hover:text-amber-400 transition-colors truncate"
+      >
+        <ArrowLeftRight className="h-2.5 w-2.5 text-amber-400/80 shrink-0" />
+        <span className="truncate">
+          {side === 'left' ? 'Click any ticker to swap' : '500+ Hyperliquid markets'}
+        </span>
+      </button>
+      {hasCustomSlots && (
+        <button
+          type="button"
+          onClick={onResetAll}
+          title="Restore default Citadel Wire charts"
+          className="inline-flex items-center gap-0.5 font-semibold text-amber-400/85 hover:text-amber-300 transition-colors shrink-0"
+        >
+          <RotateCcw className="h-2.5 w-2.5" />
+          <span>Reset</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── Sidebar Exports ──────────────────────────────────────────
 
 export const BTCSidebarCharts = memo(function BTCSidebarCharts({ enabled = true }: { enabled?: boolean }) {
@@ -895,6 +926,12 @@ export const BTCSidebarCharts = memo(function BTCSidebarCharts({ enabled = true 
   return (
     <div className="chart-rail-stack">
       <SharedSpanBar activeIdx={activeIdx} onChange={setActiveIdx} />
+      <RailSwapHint
+        side="left"
+        hasCustomSlots={hasCustomSlots}
+        onSwapDefault={() => setSwappingSlot('left0')}
+        onResetAll={resetSlots}
+      />
 
       <SidebarSlot slotId="left0" marketKey={slots.left0} spanDays={span.days} enabled={enabled} onExpand={setExpandedKey} onSwap={setSwappingSlot} />
       <SidebarSlot slotId="left1" marketKey={slots.left1} spanDays={span.days} enabled={enabled} onExpand={setExpandedKey} onSwap={setSwappingSlot} />
@@ -926,6 +963,12 @@ export const XAUTSidebarCharts = memo(function XAUTSidebarCharts({ enabled = tru
   return (
     <div className="chart-rail-stack">
       <SharedSpanBar activeIdx={activeIdx} onChange={setActiveIdx} />
+      <RailSwapHint
+        side="right"
+        hasCustomSlots={hasCustomSlots}
+        onSwapDefault={() => setSwappingSlot('right0')}
+        onResetAll={resetSlots}
+      />
 
       <SidebarSlot slotId="right0" marketKey={slots.right0} spanDays={span.days} enabled={enabled} onExpand={setExpandedKey} onSwap={setSwappingSlot} />
       <SidebarSlot slotId="right1" marketKey={slots.right1} spanDays={span.days} enabled={enabled} onExpand={setExpandedKey} onSwap={setSwappingSlot} />
