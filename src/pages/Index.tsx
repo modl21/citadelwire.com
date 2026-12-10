@@ -924,14 +924,14 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
     ogTitle: siteTitle,
     ogDescription: siteDescription,
     ogUrl: siteUrl,
-    ogImage: 'https://citadelwire.com/og-default.png?v=8',
+    ogImage: 'https://citadelwire.com/og-default.png?v=9',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
     twitterCard: 'summary_large_image',
     twitterTitle: siteTitle,
     twitterDescription: siteDescription,
-    twitterImage: 'https://citadelwire.com/og-default.png?v=8',
+    twitterImage: 'https://citadelwire.com/og-default.png?v=9',
   });
 
   return (

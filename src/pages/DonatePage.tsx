@@ -42,7 +42,7 @@ function DonateHeader() {
 }
 
 const VALUE_POINTS = [
-  { icon: Ban, label: 'No sponsors or paywalls' },
+  { icon: Ban, label: 'No paywalls' },
   { icon: Sparkles, label: 'Best AI models available' },
   { icon: ShieldCheck, label: 'No clickbait' },
 ] as const;
@@ -50,17 +50,17 @@ const VALUE_POINTS = [
 export default function DonatePage() {
   useSeoMeta({
     title: 'Support CITADEL WIRE',
-    description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No sponsors, no paywalls.',
+    description: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No paywalls.',
     ogSiteName: 'CITADEL WIRE',
     ogTitle: 'Support CITADEL WIRE',
-    ogDescription: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No sponsors, no paywalls.',
+    ogDescription: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No paywalls.',
     ogImage: 'https://citadelwire.com/og-donate.png',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
     twitterCard: 'summary_large_image',
     twitterTitle: 'Support CITADEL WIRE',
-    twitterDescription: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No sponsors, no paywalls.',
+    twitterDescription: 'Support independent, high signal news with Bitcoin, Monero, or crypto. No paywalls.',
     twitterImage: 'https://citadelwire.com/og-donate.png',
   });
 
