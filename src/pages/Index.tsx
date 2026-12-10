@@ -208,9 +208,11 @@ const VisitorCounter = memo(function VisitorCounter() {
         </button>
       </PopoverTrigger>
       <PopoverContent
+        side="bottom"
         align="end"
         sideOffset={8}
-        className="w-56 rounded-xl border-border/60 bg-background/95 p-3 shadow-xl backdrop-blur-md"
+        collisionPadding={16}
+        className="w-56 rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
       >
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">

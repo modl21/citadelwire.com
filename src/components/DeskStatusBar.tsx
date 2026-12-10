@@ -425,12 +425,14 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               </button>
             </PopoverTrigger>
             <PopoverContent
+              side="bottom"
               align="start"
               sideOffset={6}
-              className="w-[min(calc(100vw-1.5rem),22rem)] rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
+              collisionPadding={16}
+              className="flex flex-col w-[min(calc(100vw-2rem),22rem)] max-h-[min(75dvh,calc(var(--radix-popover-content-available-height)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
             >
               {/* Popover Header */}
-              <div className="flex items-center justify-between pb-2 border-b border-border/40">
+              <div className="shrink-0 flex items-center justify-between pb-2 border-b border-border/40">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/85">
                   <Globe className="h-3 w-3 text-sky-400" />
                   Global Sessions
@@ -441,7 +443,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               </div>
 
               {/* Active Global Equity Market Cap Meter */}
-              <div className="mt-2 rounded-lg border border-border/45 bg-muted/35 px-2.5 py-2">
+              <div className="shrink-0 mt-2 rounded-lg border border-border/45 bg-muted/35 px-2.5 py-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground/80">
                     Active Equity Cap
@@ -538,7 +540,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               </div>
 
               {/* Exchange List */}
-              <div className="mt-2 max-h-[54dvh] overflow-y-auto space-y-1 text-[11px] scrollbar-none">
+              <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-1 text-[11px] scrollbar-none">
                 {popoverSessions.map((s) => {
                   const style = PHASE_STYLES[s.phase];
                   return (
@@ -604,7 +606,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               </div>
 
               {/* Footer: 24/7 Crypto + Data Note */}
-              <div className="mt-2 pt-2 border-t border-border/35 space-y-1">
+              <div className="shrink-0 mt-2 pt-2 border-t border-border/35 space-y-1">
                 <div className="flex items-center justify-between text-[10px] text-muted-foreground/70">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.65)]" />
@@ -638,9 +640,11 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             </button>
           </PopoverTrigger>
           <PopoverContent
+            side="bottom"
             align="end"
             sideOffset={6}
-            className="w-60 rounded-xl border-border/60 bg-background/95 p-3 shadow-xl backdrop-blur-md"
+            collisionPadding={16}
+            className="w-60 rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
           >
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
@@ -695,11 +699,13 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             </button>
           </PopoverTrigger>
           <PopoverContent
+            side="bottom"
             align="start"
             sideOffset={6}
-            className="w-[min(calc(100vw-2rem),26rem)] rounded-xl border-border/60 bg-background/95 p-3 shadow-xl backdrop-blur-md"
+            collisionPadding={16}
+            className="flex flex-col w-[min(calc(100vw-2rem),26rem)] max-h-[min(65dvh,calc(var(--radix-popover-content-available-height)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
+            <div className="shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-border/40">
               <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-rose-300">
                 <CalendarClock className="h-3 w-3" />
                 Upcoming Catalysts · Forward Wire
@@ -713,7 +719,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             </div>
-            <ul className="mt-2.5 max-h-[45dvh] overflow-y-auto space-y-2 scrollbar-none">
+            <ul className="mt-2.5 min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-2 scrollbar-none">
               {forwardData.catalysts.map((item, idx) => (
                 <li
                   key={`${item.dateLabel}-${idx}`}

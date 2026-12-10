@@ -121,6 +121,21 @@ body {
   bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
 }
 
+/* Ensure Radix popovers always layer cleanly above the sticky z-50 header and stay within iOS standalone PWA safe areas */
+[data-radix-popper-content-wrapper] {
+  z-index: 100 !important;
+  max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px) !important;
+}
+
+/* iOS standalone PWAs have a WebKit compositor bug where sticky + backdrop-filter headers can clip fixed portals after unfold/rotation */
+@media (display-mode: standalone) {
+  header.sticky {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-color: hsl(var(--background)) !important;
+  }
+}
+
 /* Custom selection color */
 ::selection {
   background: hsl(224 10% 10% / 0.12);
