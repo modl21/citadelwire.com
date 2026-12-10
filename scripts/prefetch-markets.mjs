@@ -381,9 +381,60 @@ async function fetchMempoolData(needsHashrate5yBackfill = false, nowMs = Date.no
   };
 }
 
+const FALLBACK_PERP_DEXES = ['', 'xyz', 'para'];
+
+/**
+ * Dynamically discover all active Hyperliquid perp DEXes (main + all HIP-3
+ * builder DEXes like xyz, para, flx, vntl, hyna, km, etc.) via `{ type: "perpDexs" }`.
+ * Automatically picks up any future DEX or market Hyperliquid adds.
+ */
+async function discoverHyperliquidDexes() {
+  const dexes = new Set(FALLBACK_PERP_DEXES);
+  try {
+    const res = await postHyperliquid({ type: 'perpDexs' }, 7000);
+    if (Array.isArray(res)) {
+      for (const entry of res) {
+        if (entry === null) {
+          dexes.add('');
+        } else if (entry && typeof entry === 'object' && typeof entry.name === 'string') {
+          const name = entry.name.trim();
+          if (name) dexes.add(name);
+        }
+      }
+    }
+  } catch {
+    // Fall back to core DEX list if perpDexs fails transiently
+  }
+  return Array.from(dexes);
+}
+
+/** Fetch metaAndAssetCtxs for all discovered DEXes in small gentle batches. */
+async function fetchAllPerpMetaByDex(dexes) {
+  const perpByDex = {};
+  const batchSize = 4;
+
+  for (let i = 0; i < dexes.length; i += batchSize) {
+    const slice = dexes.slice(i, i + batchSize);
+    if (i > 0) await sleep(150);
+    const results = await Promise.all(
+      slice.map(async (dex) => {
+        const body = dex ? { type: 'metaAndAssetCtxs', dex } : { type: 'metaAndAssetCtxs' };
+        const data = await postHyperliquid(body, 9000).catch(() => null);
+        return [dex, data];
+      }),
+    );
+    for (const [dex, data] of results) {
+      if (data) perpByDex[dex] = data;
+    }
+  }
+
+  return perpByDex;
+}
+
 /**
  * Prefetch all market charts (24H, 7D, 30D, 6M, 1Y, 5Y), Key Stats, live ticker,
- * mempool stats, and permanently backfill daily price series into public/archive/prices.json.
+ * mempool stats, and permanently backfill daily price series into public/archive/prices.json
+ * plus sharded daily archives for all discovered Hyperliquid markets.
  */
 export async function prefetchMarkets(publicDir, archiveDir) {
   const nowMs = Date.now();
@@ -391,19 +442,12 @@ export async function prefetchMarkets(publicDir, archiveDir) {
   const existingDaily = readExistingPriceArchive(archiveDir);
   const nextDaily = { ...existingDaily };
 
-  // 1. Fetch Hyperliquid perp meta snapshots + mempool data in parallel
-  const [mainPerpRes, xyzPerpRes, paraPerpRes, mempoolData] = await Promise.all([
-    postHyperliquid({ type: 'metaAndAssetCtxs' }).catch(() => null),
-    postHyperliquid({ type: 'metaAndAssetCtxs', dex: 'xyz' }).catch(() => null),
-    postHyperliquid({ type: 'metaAndAssetCtxs', dex: 'para' }).catch(() => null),
+  // 1. Dynamically discover all Hyperliquid perp DEXes + fetch meta snapshots & mempool data
+  const [discoveredDexes, mempoolData] = await Promise.all([
+    discoverHyperliquidDexes(),
     fetchMempoolData(needsFiveYearBackfill(existingDaily.HASHRATE, nowMs), nowMs),
   ]);
-
-  const perpByDex = {
-    '': mainPerpRes,
-    xyz: xyzPerpRes,
-    para: paraPerpRes,
-  };
+  const perpByDex = await fetchAllPerpMetaByDex(discoveredDexes);
 
   const getPerpContext = (coin, dex = '') => {
     const pair = perpByDex[dex];
@@ -728,6 +772,9 @@ async function updateAllHyperliquidPriceShards(archiveDir, perpByDex, nowMs) {
       if ((markPx === null || markPx <= 0) && (prevDayPx === null || prevDayPx <= 0)) continue;
 
       const curated = CURATED_INDEX_BY_COIN.get(coin);
+      // Skip untraded zero-volume non-curated test/delisted contracts until they actually trade
+      if (!curated && volume24h <= 0) continue;
+
       liveMarkets.push({
         coin,
         slug: getPriceShardSlug(coin),
@@ -866,6 +913,7 @@ async function updateAllHyperliquidPriceShards(archiveDir, perpByDex, nowMs) {
       JSON.stringify({
         version: 1,
         updatedAt: nowMs,
+        dexes: Object.keys(perpByDex).map((d) => d || 'main'),
         totalLiveMarkets: liveMarkets.length,
         indexedCount: manifestMarkets.length,
         pendingBackfillCount: Math.max(0, pendingBackfill.length - backfilledCount),
@@ -876,7 +924,7 @@ async function updateAllHyperliquidPriceShards(archiveDir, perpByDex, nowMs) {
   }
 
   console.log(
-    `Hyperliquid price shards: ${indexedCount}/${liveMarkets.length} indexed ` +
+    `Hyperliquid price shards (${Object.keys(perpByDex).length} DEXes): ${indexedCount}/${liveMarkets.length} indexed ` +
       `(+${backfilledCount} backfilled, ${rolledOverCount} daily rollovers, ` +
       `${Math.max(0, pendingBackfill.length - backfilledCount)} pending)`,
   );

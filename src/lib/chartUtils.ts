@@ -828,27 +828,60 @@ export interface LiveHyperliquidMarket {
   volume24h: number;
 }
 
+interface HyperliquidPerpDexEntry {
+  name?: string;
+}
+
+const FALLBACK_PERP_DEXES: Array<string | undefined> = [undefined, 'xyz', 'para'];
+
 /**
- * Fetch all live Hyperliquid perp markets across main, xyz, and para DEXes sorted by 24h volume
- * (excluding already-curated symbols so curated markets appear with rich metadata and all other
- * ~200+ Hyperliquid markets are searchable on demand).
+ * Fetch all live Hyperliquid perp markets across main + ALL dynamically discovered
+ * HIP-3 builder DEXes via `{ type: "perpDexs" }`, sorted by 24h volume (excluding
+ * already-curated symbols so curated markets appear with rich metadata and every
+ * current & future Hyperliquid market is searchable automatically).
  */
 export function useAllHyperliquidMarkets(enabled: boolean) {
   return useQuery<LiveHyperliquidMarket[]>({
     queryKey: ['hyperliquid-all-markets'],
     enabled,
     queryFn: async () => {
-      const [mainRes, xyzRes, paraRes] = await Promise.all([
-        postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({ type: 'metaAndAssetCtxs' }, 7000).catch(() => null),
-        postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({ type: 'metaAndAssetCtxs', dex: 'xyz' }, 7000).catch(() => null),
-        postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>({ type: 'metaAndAssetCtxs', dex: 'para' }, 7000).catch(() => null),
-      ]);
+      const dexSet = new Set<string>(['', 'xyz', 'para']);
+      try {
+        const perpDexs = await postHyperliquidInfo<Array<HyperliquidPerpDexEntry | null>>(
+          { type: 'perpDexs' },
+          6000,
+        );
+        if (Array.isArray(perpDexs)) {
+          for (const entry of perpDexs) {
+            if (entry === null) {
+              dexSet.add('');
+            } else if (entry && typeof entry.name === 'string' && entry.name.trim()) {
+              dexSet.add(entry.name.trim());
+            }
+          }
+        }
+      } catch {
+        // Fall back to core DEX list if perpDexs fails transiently
+      }
 
-      const sources: Array<{ dex?: string; data: HyperliquidMetaAndAssetCtxs | null }> = [
-        { data: mainRes },
-        { dex: 'xyz', data: xyzRes },
-        { dex: 'para', data: paraRes },
-      ];
+      const dexList: Array<string | undefined> =
+        dexSet.size > 0
+          ? Array.from(dexSet).map((d) => (d ? d : undefined))
+          : FALLBACK_PERP_DEXES;
+
+      const sources: Array<{ dex?: string; data: HyperliquidMetaAndAssetCtxs | null }> = [];
+      const batchSize = 4;
+      for (let i = 0; i < dexList.length; i += batchSize) {
+        const slice = dexList.slice(i, i + batchSize);
+        const batchResults = await Promise.all(
+          slice.map(async (dex) => {
+            const body = dex ? { type: 'metaAndAssetCtxs', dex } : { type: 'metaAndAssetCtxs' };
+            const data = await postHyperliquidInfo<HyperliquidMetaAndAssetCtxs>(body, 7000).catch(() => null);
+            return { dex, data };
+          }),
+        );
+        sources.push(...batchResults);
+      }
 
       const seen = new Set<string>();
       const out: LiveHyperliquidMarket[] = [];
