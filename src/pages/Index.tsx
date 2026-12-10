@@ -362,7 +362,7 @@ const POST_TYPE_FILTERS: {
   description: string;
   accentClassName: string;
 }[] = [
-  { type: 'standard', label: 'MAIN WIRE', shortLabel: 'Main', urlSlug: 'main', description: '120+ global sources', accentClassName: 'text-zinc-200' },
+  { type: 'standard', label: 'MAIN WIRE', shortLabel: 'Main', urlSlug: 'main', description: '140+ global sources', accentClassName: 'text-zinc-200' },
   { type: 'editor-wire', label: 'EDITOR WIRE', shortLabel: 'Editor', urlSlug: 'editor', description: 'Hand-picked by the editor', accentClassName: 'text-cyan-300' },
   { type: 'code-wire', label: 'CODE WIRE', shortLabel: 'Code', urlSlug: 'code', description: '400+ open source projects', accentClassName: 'text-emerald-300' },
   { type: 'morning-wire', label: 'MORNING WIRE', shortLabel: 'Morning', urlSlug: 'morning', description: 'Tue–Sun at 12:30 UTC · Sat/Sun: 24/7 crypto, geopolitics, deadlines & Sun futures', accentClassName: 'text-amber-300' },
@@ -924,14 +924,14 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
     ogTitle: siteTitle,
     ogDescription: siteDescription,
     ogUrl: siteUrl,
-    ogImage: 'https://citadelwire.com/og-default.png?v=7',
+    ogImage: 'https://citadelwire.com/og-default.png?v=8',
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogType: 'website',
     twitterCard: 'summary_large_image',
     twitterTitle: siteTitle,
     twitterDescription: siteDescription,
-    twitterImage: 'https://citadelwire.com/og-default.png?v=7',
+    twitterImage: 'https://citadelwire.com/og-default.png?v=8',
   });
 
   return (

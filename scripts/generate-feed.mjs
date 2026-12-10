@@ -35,7 +35,7 @@ const CITADEL_PUBKEY = '01d077c7b21bfee89a6883edabcd408ef324e9ab431f46bf57d58604
 const SITE_URL = 'https://citadelwire.com';
 const FALLBACK_OG_IMAGE = 'https://blossom.primal.net/7e50fc1128859dfdc43d504e2cafec4a1e1e5067b5c6245232a11ee75fdc84d7.jpg';
 const SIMPLEX_CHANNEL_URL = 'https://smp4.simplex.im/c#pnthhrx5BfdJEdTJ6QOEhEJ6g-hdwuOiMEFu6dpj3cQ';
-const OG_IMAGE = `${SITE_URL}/og-default.png?v=7`;
+const OG_IMAGE = `${SITE_URL}/og-default.png?v=8`;
 const OG_CARD_LIMIT = 250;
 const MAX_CACHED_POST_DIRS = 600;
 const LATEST_SNAPSHOT_LIMIT = 100;
@@ -1320,7 +1320,7 @@ CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, 
 
 ## Editions & Publication Schedule
 
-- [All Wires (Live Terminal)](${SITE_URL}/): Full live wire with hourly Main Wire updates from 120+ global sources.
+- [All Wires (Live Terminal)](${SITE_URL}/): Full live wire with hourly Main Wire updates from 140+ global sources.
 ${EDITION_PAGES.map((ed) => `- [${ed.label}](${SITE_URL}/${ed.slug}): ${ed.schedule} — ${ed.description}`).join('\n')}
 
 ## Latest Briefings & Editor Picks

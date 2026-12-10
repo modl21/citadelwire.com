@@ -429,7 +429,7 @@ export function buildDefaultOgSvg() {
   <text x="64" y="352" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">global news covering</text>
   <text x="64" y="396" font-family="Inter" font-size="33" font-weight="700" fill="#eef3fb">geopolitics, markets, and tech.</text>
 
-  <text x="64" y="466" font-family="Inter" font-size="21" font-weight="600" fill="#9aa8bf">120+ sources  ·  No sponsors  ·  No paywalls</text>
+  <text x="64" y="466" font-family="Inter" font-size="21" font-weight="600" fill="#9aa8bf">140+ sources  ·  No sponsors  ·  No paywalls</text>
 
   <!-- Vertical editorial rule -->
   <line x1="668" y1="130" x2="668" y2="510" stroke="#1e2638" stroke-width="1"/>

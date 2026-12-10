@@ -18,7 +18,7 @@ CITADEL WIRE is curated by ODELL and published openly on Nostr, RSS, JSON Feed, 
 
 ## Editions & Publication Schedule
 
-- [All Wires (Live Terminal)](https://citadelwire.com/): Full live wire with hourly Main Wire updates from 120+ global sources.
+- [All Wires (Live Terminal)](https://citadelwire.com/): Full live wire with hourly Main Wire updates from 140+ global sources.
 - [Briefings Hub](https://citadelwire.com/briefings): Morning, Daily, Weekly, Forward, and Editor wires without hourly noise.
 - [Morning Wire](https://citadelwire.com/morning): Tue–Sun at 12:30 UTC (weekend editions cover 24/7 crypto tape, geopolitics, diplomatic deadlines, and Sunday futures).
 - [Daily Wire](https://citadelwire.com/daily): Daily at 21:30 UTC synthesizing the day's top global stories and market moves.
