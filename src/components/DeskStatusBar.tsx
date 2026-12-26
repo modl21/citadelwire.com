@@ -2,8 +2,8 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { ArrowUpRight, CalendarClock, ChevronDown, Clock, Globe } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { getPostType } from '@/hooks/useCitadelFeed';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { extractCombinedCatalysts } from '@/lib/catalysts';
 import {
   formatDurationMinutes,
   formatMarketCap,
@@ -14,8 +14,6 @@ import {
   summarizeMarketCaps,
   type SessionPhase,
 } from '@/lib/marketSessions';
-import { encodePostPath } from '@/lib/nostrPost';
-import { extractWireMetaHeader } from '@/lib/wireFormatting';
 import { cn } from '@/lib/utils';
 
 // ── Phase Visual Styles (accessible in both light & dark themes) ─────────────
@@ -130,20 +128,6 @@ const BRIEFING_SLOTS: BriefingSlot[] = [
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-const MONTH_NAME_TO_INDEX: Record<string, number> = {
-  jan: 0, january: 0,
-  feb: 1, february: 1,
-  mar: 2, march: 2,
-  apr: 3, april: 3,
-  may: 4,
-  jun: 5, june: 5,
-  jul: 6, july: 6,
-  aug: 7, august: 7,
-  sep: 8, sept: 8, september: 8,
-  oct: 9, october: 9,
-  nov: 10, november: 10,
-  dec: 11, december: 11,
-};
 
 function getNextBriefingMs(slot: BriefingSlot, nowMs: number): number {
   const now = new Date(nowMs);
@@ -162,95 +146,6 @@ function getNextBriefingMs(slot: BriefingSlot, nowMs: number): number {
     if (candidateMs > nowMs) return candidateMs;
   }
   return todaySlot + 7 * DAY_MS;
-}
-
-// ── Forward Wire Upcoming Catalyst Parser ────────────────────────────────────
-
-export interface ForwardCatalyst {
-  dateLabel: string;
-  dateMs: number;
-  isToday: boolean;
-  summary: string;
-}
-
-interface ParsedForwardCatalysts {
-  post: NostrEvent;
-  postPath: string;
-  catalysts: ForwardCatalyst[];
-}
-
-const CATALYST_LINE_RE =
-  /^(?:[-•–]\s+|\d+[.)]\s+)?\*{0,2}(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s+)?(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\*{0,2}\s*[:–—-]\s+(.+)$/i;
-
-function extractUpcomingCatalysts(posts: NostrEvent[] | undefined, nowMs: number): ParsedForwardCatalysts | null {
-  if (!posts || posts.length === 0) return null;
-
-  let latestForward: NostrEvent | null = null;
-  for (const post of posts) {
-    if (getPostType(post) === 'forward-wire') {
-      if (!latestForward || post.created_at > latestForward.created_at) {
-        latestForward = post;
-      }
-    }
-  }
-  if (!latestForward) return null;
-
-  const { bodyContent } = extractWireMetaHeader(latestForward.content);
-  const postDate = new Date(latestForward.created_at * 1000);
-  const postYear = postDate.getUTCFullYear();
-  const postMonth = postDate.getUTCMonth();
-
-  const now = new Date(nowMs);
-  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-
-  const allParsed: ForwardCatalyst[] = [];
-  for (const rawLine of bodyContent.split('\n')) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || /^--\s*/.test(trimmed)) continue;
-
-    const match = trimmed.match(CATALYST_LINE_RE);
-    if (!match) continue;
-
-    const [, dowPart, monthRaw, dayRaw, bodyRaw] = match;
-    const monthIdx = MONTH_NAME_TO_INDEX[monthRaw.toLowerCase()];
-    const dayNum = Number.parseInt(dayRaw, 10);
-    if (monthIdx === undefined || !Number.isFinite(dayNum) || dayNum < 1 || dayNum > 31) continue;
-
-    // Handle December -> January year rollover cleanly
-    let year = postYear;
-    if (postMonth >= 10 && monthIdx <= 1) year += 1;
-    else if (postMonth <= 1 && monthIdx >= 10) year -= 1;
-
-    const dateMs = Date.UTC(year, monthIdx, dayNum);
-    const cleanedBody = bodyRaw
-      .replace(/\*\*(.+?)\*\*/g, '$1')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!cleanedBody) continue;
-
-    const shortMonth = MONTHS_SHORT[monthIdx];
-    const dateLabel = dowPart
-      ? `${dowPart.slice(0, 3)} ${shortMonth} ${dayNum}`
-      : `${shortMonth} ${dayNum}`;
-
-    allParsed.push({
-      dateLabel,
-      dateMs,
-      isToday: dateMs === todayUtcMs,
-      summary: cleanedBody,
-    });
-  }
-
-  if (allParsed.length === 0) return null;
-
-  const upcoming = allParsed.filter((item) => item.dateMs >= todayUtcMs);
-  const catalysts = (upcoming.length > 0 ? upcoming : allParsed.slice(-4)).slice(0, 8);
-
-  return {
-    post: latestForward,
-    postPath: encodePostPath(latestForward),
-    catalysts,
-  };
 }
 
 // ── Isolated 1-Second Live UTC Clock ─────────────────────────────────────────
@@ -370,12 +265,23 @@ export const DeskStatusBar = memo(function DeskStatusBar({
 
   const nextBriefing = briefings[0];
 
-  const forwardData = useMemo(
-    () => extractUpcomingCatalysts(posts, nowMs),
+  const catalystData = useMemo(
+    () => extractCombinedCatalysts(posts, nowMs),
     [posts, nowMs],
   );
-  const leadCatalyst = forwardData?.catalysts[0] ?? null;
-  const extraCatalystCount = forwardData ? Math.max(0, forwardData.catalysts.length - 1) : 0;
+  const leadCatalyst = catalystData?.lead ?? null;
+  const extraCatalystCount = catalystData ? Math.max(0, catalystData.totalCount - 1) : 0;
+  const leadPrefix = leadCatalyst
+    ? leadCatalyst.source === 'morning'
+      ? leadCatalyst.badgeLabel === 'Today'
+        ? 'On Deck'
+        : leadCatalyst.isToday
+          ? 'Today'
+          : 'On Deck'
+      : leadCatalyst.isToday
+        ? 'Today'
+        : 'Up Next'
+    : 'Up Next';
 
   return (
     <div className="border-t border-border/25 px-3 sm:px-6 py-1.5 space-y-1">
@@ -671,24 +577,45 @@ export const DeskStatusBar = memo(function DeskStatusBar({
         </Popover>
       </div>
 
-      {/* Row 2: Live Upcoming Catalyst Strip (parsed automatically from latest FORWARD WIRE) */}
-      {leadCatalyst && forwardData && (
+      {/* Row 2: Live Upcoming Catalyst Strip (Morning Wire intraday + Forward Wire week-ahead) */}
+      {leadCatalyst && catalystData && (
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
               className="group flex w-full items-center gap-1.5 rounded-md bg-muted/20 hover:bg-muted/40 border border-border/30 px-2 py-1 text-left transition-colors touch-manipulation"
-              title="Upcoming macro catalysts from the latest Forward Wire (click to view all)"
+              title="Upcoming catalysts from Morning Wire & Forward Wire (click to view all)"
             >
-              <span className="inline-flex items-center gap-1 shrink-0 text-[8.5px] font-extrabold uppercase tracking-wider text-rose-300">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 shrink-0 text-[8.5px] font-extrabold uppercase tracking-wider',
+                  leadCatalyst.source === 'morning'
+                    ? 'text-amber-500 dark:text-amber-300'
+                    : 'text-rose-500 dark:text-rose-300',
+                )}
+              >
                 <CalendarClock className="h-2.5 w-2.5 shrink-0" />
-                <span>{leadCatalyst.isToday ? 'Today' : 'Up Next'}</span>
+                <span>{leadPrefix}</span>
               </span>
-              <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-[1px] font-mono text-[9px] font-bold text-rose-200 tabular-nums">
-                {leadCatalyst.dateLabel}
+              <span
+                className={cn(
+                  'shrink-0 rounded px-1.5 py-[1px] font-mono text-[9px] font-bold tabular-nums',
+                  leadCatalyst.source === 'morning'
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-200'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-200',
+                )}
+              >
+                {leadCatalyst.badgeLabel}
               </span>
               <span className="min-w-0 flex-1 truncate text-[10.5px] font-medium text-foreground/85 group-hover:text-foreground">
-                {leadCatalyst.summary}
+                {leadCatalyst.title ? (
+                  <>
+                    <span className="font-bold text-foreground">{leadCatalyst.title}</span>
+                    <span className="text-muted-foreground/80"> — {leadCatalyst.summary}</span>
+                  </>
+                ) : (
+                  leadCatalyst.summary
+                )}
               </span>
               {extraCatalystCount > 0 && (
                 <span className="inline-flex items-center gap-0.5 shrink-0 text-[9px] font-semibold text-muted-foreground/60 group-hover:text-foreground">
@@ -706,39 +633,97 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             className="flex flex-col w-[min(calc(100vw-2rem),26rem)] max-h-[min(65dvh,calc(var(--radix-popover-content-available-height,65dvh)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
           >
             <div className="shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-border/40">
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-rose-300">
-                <CalendarClock className="h-3 w-3" />
-                Upcoming Catalysts · Forward Wire
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-foreground/85">
+                <CalendarClock className="h-3 w-3 text-amber-400" />
+                Upcoming Catalysts ({catalystData.totalCount})
               </span>
-              <button
-                type="button"
-                onClick={() => onOpenForwardWire(forwardData.postPath, forwardData.post)}
-                className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-400 hover:text-amber-300 transition-colors"
-              >
-                <span>Open Wire</span>
-                <ArrowUpRight className="h-3 w-3" />
-              </button>
+              <span className="font-mono text-[9.5px] text-muted-foreground/65">
+                {utcDateHeader}
+              </span>
             </div>
-            <ul className="mt-2.5 min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-2 scrollbar-none">
-              {forwardData.catalysts.map((item, idx) => (
-                <li
-                  key={`${item.dateLabel}-${idx}`}
-                  className="flex items-start gap-2 text-[11px] leading-snug"
+
+            <div className="mt-2.5 min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-3.5 scrollbar-none">
+              {/* Morning Wire: Intraday / Next 24h */}
+              {catalystData.morningCatalysts.length > 0 && catalystData.morningPost && catalystData.morningPostPath && (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-widest text-amber-500 dark:text-amber-300">
+                      On Deck · Morning Wire
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenForwardWire(catalystData.morningPostPath!, catalystData.morningPost!)}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-500 dark:text-amber-400 hover:underline transition-colors"
+                    >
+                      <span>Open Morning</span>
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <ul className="space-y-2">
+                    {catalystData.morningCatalysts.map((item, idx) => (
+                      <li
+                        key={`m-${item.badgeLabel}-${idx}`}
+                        className="flex items-start gap-2 text-[11px] leading-snug"
+                      >
+                        <span className="mt-0.5 shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-amber-700 dark:text-amber-200">
+                          {item.badgeLabel}
+                        </span>
+                        <span className="text-foreground/90">
+                          {item.title && (
+                            <span className="font-bold text-foreground">{item.title}: </span>
+                          )}
+                          {item.summary}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {/* Forward Wire: Week Ahead */}
+              {catalystData.forwardCatalysts.length > 0 && catalystData.forwardPost && catalystData.forwardPostPath && (
+                <section
+                  className={cn(
+                    'space-y-2',
+                    catalystData.morningCatalysts.length > 0 && 'pt-3 border-t border-border/35',
+                  )}
                 >
-                  <span
-                    className={cn(
-                      'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums',
-                      item.isToday
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'bg-rose-500/15 text-rose-200',
-                    )}
-                  >
-                    {item.dateLabel}
-                  </span>
-                  <span className="text-foreground/90">{item.summary}</span>
-                </li>
-              ))}
-            </ul>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-widest text-rose-500 dark:text-rose-300">
+                      Ahead This Week · Forward Wire
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenForwardWire(catalystData.forwardPostPath!, catalystData.forwardPost!)}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-rose-500 dark:text-rose-300 hover:underline transition-colors"
+                    >
+                      <span>Open Forward</span>
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <ul className="space-y-2">
+                    {catalystData.forwardCatalysts.map((item, idx) => (
+                      <li
+                        key={`f-${item.badgeLabel}-${idx}`}
+                        className="flex items-start gap-2 text-[11px] leading-snug"
+                      >
+                        <span
+                          className={cn(
+                            'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums',
+                            item.isToday
+                              ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-200',
+                          )}
+                        >
+                          {item.badgeLabel}
+                        </span>
+                        <span className="text-foreground/90">{item.summary}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
           </PopoverContent>
         </Popover>
       )}
