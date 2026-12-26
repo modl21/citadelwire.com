@@ -429,7 +429,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
               align="start"
               sideOffset={6}
               collisionPadding={16}
-              className="flex flex-col w-[min(calc(100vw-2rem),22rem)] max-h-[min(75dvh,calc(var(--radix-popover-content-available-height)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
+              className="flex flex-col w-[min(calc(100vw-2rem),22rem)] max-h-[min(75dvh,calc(var(--radix-popover-content-available-height,75dvh)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
             >
               {/* Popover Header */}
               <div className="shrink-0 flex items-center justify-between pb-2 border-b border-border/40">
@@ -703,7 +703,7 @@ export const DeskStatusBar = memo(function DeskStatusBar({
             align="start"
             sideOffset={6}
             collisionPadding={16}
-            className="flex flex-col w-[min(calc(100vw-2rem),26rem)] max-h-[min(65dvh,calc(var(--radix-popover-content-available-height)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
+            className="flex flex-col w-[min(calc(100vw-2rem),26rem)] max-h-[min(65dvh,calc(var(--radix-popover-content-available-height,65dvh)-16px))] overflow-hidden rounded-xl border-border/70 bg-popover p-3 shadow-2xl"
           >
             <div className="shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-border/40">
               <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-rose-300">
