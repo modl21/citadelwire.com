@@ -496,7 +496,7 @@ export const DonateContent = memo(function DonateContent({
             </p>
           ) : null}
           <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
-            Readers like you keep CITADEL WIRE independent, ad-free, and running 24/7.
+            Readers like you keep CITADEL WIRE independent, open, and running 24/7.
           </p>
         </div>
 

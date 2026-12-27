@@ -107,7 +107,7 @@ function AboutHeader() {
 
 export default function AboutPage() {
   const description =
-    'About CITADEL WIRE — an independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source software over Nostr, RSS, JSON Feed, and Markdown.';
+    'About CITADEL WIRE — an independent, high signal global news wire covering geopolitics, markets, and tech over Nostr, RSS, JSON Feed, and Markdown.';
 
   useSeoMeta({
     title: 'About CITADEL WIRE — Editorial Model, Schedule & Open Feeds',
@@ -141,7 +141,7 @@ export default function AboutPage() {
             About CITADEL WIRE
           </h1>
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed max-w-2xl">
-            CITADEL WIRE is an independent, ad-free global news wire curated by{' '}
+            CITADEL WIRE is an independent, high signal global news wire curated by{' '}
             <a
               href="https://odell.xyz"
               target="_blank"
@@ -151,7 +151,7 @@ export default function AboutPage() {
               ODELL
             </a>
             . We synthesize 140+ global sources and 400+ open-source repositories into concise, high-signal
-            dispatches covering geopolitics, macro markets, Bitcoin, security, and software — published openly
+            dispatches covering geopolitics, markets, Bitcoin, security, and tech — published openly
             on Nostr, RSS, JSON Feed, and Markdown with no paywalls.
           </p>
         </section>
@@ -162,10 +162,10 @@ export default function AboutPage() {
             <CardContent className="p-4 space-y-1.5">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
               <h2 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                Independent &amp; Ad-Free
+                Independent &amp; Open
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Funded directly by readers via Bitcoin and Monero. No advertisers, no clickbait, no paywalls.
+                Funded directly by readers via Bitcoin and Monero. No clickbait, no paywalls.
               </p>
             </CardContent>
           </Card>

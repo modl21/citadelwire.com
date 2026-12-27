@@ -1838,7 +1838,7 @@ function buildEditionHtml(edition, entries, appHtml) {
 
 function buildAboutHtml(appHtml) {
   const aboutDescription =
-    'About CITADEL WIRE — an independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source software over Nostr, RSS, JSON Feed, and Markdown.';
+    'About CITADEL WIRE — an independent, high signal global news wire covering geopolitics, markets, and tech over Nostr, RSS, JSON Feed, and Markdown.';
 
   let html = withCanonicalMeta(
     applyPostMeta(appHtml, {

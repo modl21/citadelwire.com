@@ -1,6 +1,6 @@
 # CITADEL WIRE — Full Agent Digest
 
-> Independent, ad-free global news wire covering geopolitics, macro markets, Bitcoin, and open-source tech — live 24/7.
+> Independent, high signal global news wire covering geopolitics, markets, and tech — live 24/7 coverage.
 
 - Homepage: https://citadelwire.com/
 - Agent guide: https://citadelwire.com/llms.txt

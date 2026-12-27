@@ -292,7 +292,7 @@
           </xsl:choose>
 
           <footer>
-            <a href="https://citadelwire.com">CITADEL WIRE</a> · <a href="https://citadelwire.com/donate">Support independent, ad-free news</a>
+            <a href="https://citadelwire.com">CITADEL WIRE</a> · <a href="https://citadelwire.com/donate">Support independent, high signal news</a>
           </footer>
         </div>
       </body>
