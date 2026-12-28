@@ -119,8 +119,9 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
     canvas.style.height = `${drawHeight}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const isCompareMode = Boolean(compareSeries && compareSeries.length > 0);
     const padLeft = expanded ? 6 : 2;
-    const padRight = expanded ? 8 : 6;
+    const padRight = isCompareMode && expanded ? 44 : expanded ? 8 : 6;
     const padTop = expanded ? 22 : 15;
     const padBottom = expanded ? 26 : 19;
     const chartW = Math.max(10, width - padLeft - padRight);
@@ -179,14 +180,15 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
       ctx.stroke();
       ctx.restore();
 
-      // Y-axis % bounds & 0% label
+      // Y-axis % bounds & 0% label (kept on left edge so right edge stays clean for endpoint labels)
       ctx.font = '600 9px Inter Variable, Inter, system-ui, sans-serif';
       ctx.fillStyle = labelColor;
       ctx.textAlign = 'left';
       ctx.fillText(formatComparePctAxis(maxVal), padLeft + 2, 12);
       ctx.fillText(formatComparePctAxis(minVal), padLeft + 2, padTop + chartH + 11);
-      ctx.textAlign = 'right';
-      ctx.fillText('0%', width - padRight, Math.max(12, Math.min(padTop + chartH - 3, zeroY - 3)));
+      if (zeroY > padTop + 14 && zeroY < padTop + chartH - 12) {
+        ctx.fillText('0%', padLeft + 2, zeroY - 4);
+      }
 
       // Draw each asset's rebased curve
       for (const series of compareSeries) {
@@ -199,7 +201,7 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
           else ctx.lineTo(x, y);
         }
         ctx.strokeStyle = series.color;
-        ctx.lineWidth = 1.9;
+        ctx.lineWidth = 2.1;
         ctx.lineJoin = 'round';
         ctx.stroke();
       }
@@ -250,6 +252,49 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
         ctx.arc(px, py, 3, 0, Math.PI * 2);
         ctx.fillStyle = series.color;
         ctx.fill();
+      }
+
+      // Right-edge color-coded ticker labels with vertical collision avoidance
+      if (expanded) {
+        const endLabels = compareSeries
+          .map((series) => {
+            const lastPt = series.points[series.points.length - 1];
+            if (!lastPt) return null;
+            return {
+              label: series.label,
+              color: series.color,
+              y: yFor(lastPt[1]),
+            };
+          })
+          .filter((item): item is { label: string; color: string; y: number } => item !== null)
+          .sort((a, b) => a.y - b.y);
+
+        const minGap = 13;
+        const minY = padTop + 4;
+        const maxY = padTop + chartH - 2;
+        for (let i = 0; i < endLabels.length; i++) {
+          endLabels[i].y = Math.max(minY, Math.min(maxY, endLabels[i].y));
+          if (i > 0 && endLabels[i].y - endLabels[i - 1].y < minGap) {
+            endLabels[i].y = endLabels[i - 1].y + minGap;
+          }
+        }
+        // Pull back upward if the bottom-most label exceeded maxY
+        for (let i = endLabels.length - 1; i >= 0; i--) {
+          if (endLabels[i].y > maxY) {
+            endLabels[i].y = maxY;
+          }
+          if (i > 0 && endLabels[i].y - endLabels[i - 1].y < minGap) {
+            endLabels[i - 1].y = Math.max(minY, endLabels[i].y - minGap);
+          }
+        }
+
+        ctx.font = '700 9.5px Inter Variable, Inter, system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        const labelX = padLeft + chartW + 7;
+        for (const item of endLabels) {
+          ctx.fillStyle = item.color;
+          ctx.fillText(item.label, labelX, item.y + 3);
+        }
       }
       return;
     }
@@ -485,8 +530,9 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
       if (!container || prices.length < 2) return;
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0) return;
+      const isCompareMode = Boolean(compareSeries && compareSeries.length > 0);
       const padLeft = expanded ? 6 : 2;
-      const padRight = expanded ? 8 : 6;
+      const padRight = isCompareMode && expanded ? 44 : expanded ? 8 : 6;
       const chartW = Math.max(10, rect.width - padLeft - padRight);
       const pct = Math.max(0, Math.min(1, (clientX - rect.left - padLeft) / chartW));
       const idx = Math.round(pct * (prices.length - 1));
@@ -499,7 +545,7 @@ export const MarketChartCanvas = memo(function MarketChartCanvas({
         });
       }
     },
-    [prices.length, expanded, draw, onHoverIndexChange],
+    [prices.length, expanded, compareSeries, draw, onHoverIndexChange],
   );
 
   const clearHover = useCallback(() => {

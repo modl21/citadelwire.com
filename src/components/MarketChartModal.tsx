@@ -47,6 +47,29 @@ interface MarketModalMeta {
 export const MARKET_MODAL_ORDER: ActiveChartKey[] = ['BTC', 'XAUT', 'BRENTOIL', 'SP500', 'US10Y'];
 const COMPARE_ASSET_ORDER: CompareAssetKey[] = ['BTC', 'XAUT', 'SP500', 'BRENTOIL'];
 
+/**
+ * High-contrast, maximally separated 4-quadrant palette for Compare Mode so
+ * BTC, Gold, Oil, and S&P 500 never blend into similar warm amber/yellow hues.
+ */
+const COMPARE_ASSET_STYLES: Record<CompareAssetKey, { color: string; activeAccent: string }> = {
+  BTC: {
+    color: '#f97316', // Vivid Bitcoin Orange
+    activeAccent: 'bg-orange-500/20 text-orange-400',
+  },
+  XAUT: {
+    color: '#34d399', // Crisp Emerald Green
+    activeAccent: 'bg-emerald-500/20 text-emerald-400',
+  },
+  BRENTOIL: {
+    color: '#f43f5e', // Vivid Rose / Crimson
+    activeAccent: 'bg-rose-500/20 text-rose-400',
+  },
+  SP500: {
+    color: '#38bdf8', // Bright Sky Blue
+    activeAccent: 'bg-sky-500/20 text-sky-400',
+  },
+};
+
 export const MARKET_MODAL_CONFIGS: Record<string, MarketModalMeta> = {
   BTC: {
     key: 'BTC',
@@ -531,7 +554,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
       return {
         key,
         label: meta.shortLabel,
-        color: meta.accentColor,
+        color: COMPARE_ASSET_STYLES[key].color,
         points: rebaseToPct(aligned),
       };
     });
@@ -606,6 +629,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
           {switcherOrder.map((key) => {
             const item = getMarketModalMeta(key);
             const isComparable = COMPARE_ASSET_ORDER.includes(key as CompareAssetKey);
+            const compareStyle = isComparable ? COMPARE_ASSET_STYLES[key as CompareAssetKey] : null;
             const isSelected = compareMode
               ? isComparable && compareKeys.includes(key as CompareAssetKey)
               : key === config.key;
@@ -627,15 +651,17 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                 className={cn(
                   'shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 min-h-[30px] text-[11px] font-bold tracking-wide transition-colors',
                   isSelected
-                    ? item.activeAccent
+                    ? compareMode && compareStyle
+                      ? compareStyle.activeAccent
+                      : item.activeAccent
                     : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/50 [@media(hover:hover)]:hover:text-foreground',
                 )}
               >
-                {compareMode && isComparable && (
+                {compareMode && isComparable && compareStyle && (
                   <span
                     className="h-1.5 w-1.5 rounded-full shrink-0"
                     style={{
-                      backgroundColor: isSelected ? item.accentColor : 'currentColor',
+                      backgroundColor: isSelected ? compareStyle.color : 'currentColor',
                       opacity: isSelected ? 1 : 0.35,
                     }}
                   />
