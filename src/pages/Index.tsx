@@ -305,7 +305,7 @@ const ThemeToggleButton = memo(function ThemeToggleButton() {
 const ProfileMetaBar = memo(function ProfileMetaBar({ onOpenGuide }: { onOpenGuide: () => void }) {
   return (
     <div className="px-4 sm:px-6">
-      <div className="py-1.5 sm:py-2 border-b border-border/40 flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-1 sm:gap-1.5 text-[9.5px] sm:text-[10.5px]">
+      <div className="py-1.5 sm:py-2 border-b border-border/40 flex flex-wrap sm:flex-nowrap items-center gap-x-1 gap-y-1 sm:gap-1.5 text-[9px] sm:text-[10.5px]">
         <a href="https://odell.xyz" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 shrink-0 group/odell">
           <Avatar className="h-3.5 w-3.5 sm:h-4 sm:w-4">
             <AvatarImage src="https://primaldata.s3.us-east-005.backblazeb2.com/cache/2/c7/ce/2c7ce06799d9a1226680f19826b8fc18ea5df5e2702bcf681e267e0977069e44.jpg" alt="ODELL" />
@@ -317,10 +317,10 @@ const ProfileMetaBar = memo(function ProfileMetaBar({ onOpenGuide }: { onOpenGui
           </span>
         </a>
         <span className="text-muted-foreground/30 shrink-0">·</span>
-        <span className="text-white font-bold min-w-0 sm:whitespace-nowrap">independent global news and markets</span>
+        <span className="text-white font-bold min-w-0 whitespace-nowrap">independent global news</span>
         <Link
           to="/simplex"
-          className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[9.5px] sm:tracking-normal"
+          className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[9.5px] sm:tracking-normal"
         >
           Join our SimpleX channel
         </Link>
@@ -329,7 +329,7 @@ const ProfileMetaBar = memo(function ProfileMetaBar({ onOpenGuide }: { onOpenGui
           onClick={onOpenGuide}
           title="Desk Guide & Keyboard Shortcuts (?)"
           aria-label="Open Desk Guide & Keyboard Shortcuts"
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-amber-400 transition-colors hover:border-amber-300/70 hover:bg-amber-400/25 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 sm:px-2 sm:text-[9.5px] sm:tracking-normal"
+          className="inline-flex shrink-0 items-center gap-0.5 sm:gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-1.5 py-0.5 text-[7px] font-bold uppercase leading-none tracking-normal text-amber-400 transition-colors hover:border-amber-300/70 hover:bg-amber-400/25 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 sm:px-2 sm:text-[9.5px] sm:tracking-normal"
         >
           <BookOpen className="h-2.5 w-2.5 shrink-0" />
           <span>Guide</span>
