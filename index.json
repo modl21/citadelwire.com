@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "updatedAt": 1798492661828,
-  "totalPosts": 5711,
+  "updatedAt": 1798493455437,
+  "totalPosts": 5712,
   "months": [
     {
       "month": "2026-12",
-      "count": 1021,
-      "newest": 1798492617,
+      "count": 1022,
+      "newest": 1798493411,
       "oldest": 1796083208,
       "file": "/archive/2026-12.json"
     },
