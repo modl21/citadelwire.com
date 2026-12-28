@@ -263,7 +263,11 @@ const BrandIdentity = memo(function BrandIdentity() {
   const metadata = author.data?.metadata;
 
   return (
-    <a href="https://primal.net/wire" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 sm:gap-3 hover:opacity-80 transition-opacity shrink-0">
+    <Link
+      to="/"
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      className="flex items-center gap-2 sm:gap-3 hover:opacity-80 transition-opacity shrink-0"
+    >
       <Avatar className="h-7 w-7 sm:h-8 sm:w-8 ring-2 ring-border/40 shrink-0">
         {metadata?.picture ? (
           <AvatarImage src={metadata.picture} alt={metadata?.display_name ?? 'CITADEL WIRE'} />
@@ -273,7 +277,7 @@ const BrandIdentity = memo(function BrandIdentity() {
       <h1 className="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap">
         CITADEL WIRE
       </h1>
-    </a>
+    </Link>
   );
 });
 
