@@ -33,7 +33,7 @@ function MarketRow({ market }: { market: ParsedMarket }) {
           <span className="text-[13px] sm:text-sm text-foreground/90 leading-snug group-hover:text-foreground transition-colors truncate">
             {market.question}
           </span>
-          {market.isMultiChoice && market.leadName && (
+          {market.leadName && (
             <span className="text-[11px] sm:text-[11px] text-amber-400 font-semibold shrink-0">
               {market.leadName}
             </span>
