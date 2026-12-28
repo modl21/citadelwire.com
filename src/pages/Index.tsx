@@ -19,9 +19,10 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { DonateButton } from '@/components/DonateButton';
 import { RssButton } from '@/components/RssButton';
 import { usePageViewCount, HOME_PAGE_VIEW_ID } from '@/hooks/usePageViewCount';
-import { ArrowUp, Bookmark, Check, ChevronDown, CornerDownLeft, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
+import { ArrowUp, Bookmark, BookOpen, Check, ChevronDown, CornerDownLeft, List, Loader2, RefreshCw, Eye, Radio, Moon, Sun, Search, SlidersHorizontal, RotateCcw, Terminal } from 'lucide-react';
 import { DeskStatusBar } from '@/components/DeskStatusBar';
 import { PolymarketSection } from '@/components/PolymarketSection';
+import { SiteGuideModal } from '@/components/SiteGuideModal';
 import { StickyAudioBar } from '@/components/StickyAudioBar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -301,17 +302,17 @@ const ThemeToggleButton = memo(function ThemeToggleButton() {
 });
 
 /** Compact editorial meta bar below the sticky header. */
-const ProfileMetaBar = memo(function ProfileMetaBar() {
+const ProfileMetaBar = memo(function ProfileMetaBar({ onOpenGuide }: { onOpenGuide: () => void }) {
   return (
     <div className="px-4 sm:px-6">
-      <div className="py-1.5 sm:py-2 border-b border-border/40 flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-1 sm:gap-2 text-[9.5px] sm:text-[11px]">
+      <div className="py-1.5 sm:py-2 border-b border-border/40 flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-1 sm:gap-1.5 text-[9.5px] sm:text-[10.5px]">
         <a href="https://odell.xyz" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 shrink-0 group/odell">
           <Avatar className="h-3.5 w-3.5 sm:h-4 sm:w-4">
             <AvatarImage src="https://primaldata.s3.us-east-005.backblazeb2.com/cache/2/c7/ce/2c7ce06799d9a1226680f19826b8fc18ea5df5e2702bcf681e267e0977069e44.jpg" alt="ODELL" />
             <AvatarFallback className="text-[6px] bg-muted">O</AvatarFallback>
           </Avatar>
           <span className="text-white/70 whitespace-nowrap">
-            <span className="hidden sm:inline">Curated </span>by{' '}
+            <span className="hidden md:inline">Curated </span>by{' '}
             <span className="text-white group-hover/odell:text-white font-medium transition-colors">ODELL</span>
           </span>
         </a>
@@ -319,10 +320,20 @@ const ProfileMetaBar = memo(function ProfileMetaBar() {
         <span className="text-white font-bold min-w-0 sm:whitespace-nowrap">independent global news, markets, and tech</span>
         <Link
           to="/simplex"
-          className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[10px] sm:tracking-wide"
+          className="inline-flex shrink-0 items-center rounded-full border border-sky-300/45 bg-sky-300/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-sky-200 transition-colors hover:border-sky-200/70 hover:bg-sky-300/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60 sm:px-2 sm:text-[9.5px] sm:tracking-normal"
         >
           Join our SimpleX channel
         </Link>
+        <button
+          type="button"
+          onClick={onOpenGuide}
+          title="Desk Guide & Keyboard Shortcuts (?)"
+          aria-label="Open Desk Guide & Keyboard Shortcuts"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase leading-none tracking-normal text-amber-400 transition-colors hover:border-amber-300/70 hover:bg-amber-400/25 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 sm:px-2 sm:text-[9.5px] sm:tracking-normal"
+        >
+          <BookOpen className="h-2.5 w-2.5 shrink-0" />
+          <span>Guide</span>
+        </button>
       </div>
     </div>
   );
@@ -555,6 +566,8 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
   const [feedDensity, setFeedDensity] = useLocalStorage<FeedDensity>('citadel-wire:feed-density', 'tape');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [commandBarOpen, setCommandBarOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const handleOpenGuide = useCallback(() => setGuideOpen(true), []);
   const [commandChartKey, setCommandChartKey] = useState<ActiveChartKey | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const isMobile = useIsMobile();
@@ -788,6 +801,12 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
         return;
       }
 
+      if (event.key === '?' && !isTyping) {
+        event.preventDefault();
+        setGuideOpen((open) => !open);
+        return;
+      }
+
       if (event.key === 'Escape') {
         if (isTyping && target === searchInputRef.current) {
           searchInputRef.current?.blur();
@@ -878,6 +897,7 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
         onResetChartSlots: resetSlots,
         onApplyFeedSearch: (q) => setSearchQuery(q),
         onOpenArchiveWire: (slug) => navigate(`/posts/${slug}`),
+        onOpenGuide: () => window.setTimeout(() => setGuideOpen(true), 220),
         currentDensity: feedDensity,
         savedOnly,
         isLightMode: theme === 'light',
@@ -997,7 +1017,7 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
           </div>
 
           {/* Profile info — compact on mobile, full on desktop */}
-          <ProfileMetaBar />
+          <ProfileMetaBar onOpenGuide={handleOpenGuide} />
 
           {/* Prediction Markets */}
           <div data-nosnippet="">
@@ -1598,6 +1618,20 @@ const Index = ({ editionSlug }: IndexProps = {}) => {
       <MarketChartModal
         activeKey={commandChartKey}
         onActiveKeyChange={setCommandChartKey}
+      />
+      <SiteGuideModal
+        open={guideOpen}
+        onOpenChange={setGuideOpen}
+        indexedCountLabel={indexedCountLabel}
+        currentDensity={feedDensity}
+        onOpenCommandBar={() => setCommandBarOpen(true)}
+        onOpenBtcChart={() => setCommandChartKey('BTC')}
+        onOpenFilters={() => setFilterMenuOpen(true)}
+        onFocusSearch={() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }}
+        onToggleDensity={() => setFeedDensity((prev) => (prev === 'tape' ? 'full' : 'tape'))}
       />
     </div>
   );

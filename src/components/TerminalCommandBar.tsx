@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  BookOpen,
   Clock,
   CornerDownLeft,
   FileText,
@@ -52,6 +53,7 @@ export interface TerminalCommandHandlers {
   onResetChartSlots: () => void;
   onApplyFeedSearch: (query: string) => void;
   onOpenArchiveWire?: (slug: string) => void;
+  onOpenGuide?: () => void;
   currentDensity: FeedDensity;
   savedOnly: boolean;
   isLightMode: boolean;
@@ -232,6 +234,20 @@ export function buildTerminalCommands(handlers: TerminalCommandHandlers): Termin
     exactAliases: ['reset charts'],
     run: () => handlers.onResetChartSlots(),
   });
+
+  if (handlers.onOpenGuide) {
+    const openGuide = handlers.onOpenGuide;
+    items.push({
+      id: 'view:guide',
+      kind: 'view',
+      label: 'Open Desk Guide & Keyboard Shortcuts',
+      sublabel: 'Charts, ⌘K commands, editions, bookmarks & open feeds',
+      badge: 'GUIDE',
+      keywords: ['guide', 'help', 'tutorial', 'shortcuts', 'features', 'how to'],
+      exactAliases: ['guide', 'help', 'shortcuts', 'tutorial', '?'],
+      run: () => openGuide(),
+    });
+  }
 
   return items;
 }
@@ -420,6 +436,7 @@ export function TerminalCommandBar({
         : <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
     }
     if (item.id === 'view:reset-charts') return <RotateCcw className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
+    if (item.id === 'view:guide') return <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
     return <Filter className="h-3.5 w-3.5 shrink-0 text-cyan-400" />;
   };
 
