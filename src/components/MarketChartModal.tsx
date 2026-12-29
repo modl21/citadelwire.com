@@ -1,5 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Bitcoin, Droplets, ExternalLink, Landmark, Layers, TrendingDown, TrendingUp } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bitcoin, Check, Droplets, ExternalLink, ImageDown, Landmark, Layers, Loader2, TrendingDown, TrendingUp } from 'lucide-react';
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -24,7 +24,9 @@ import {
   type HyperliquidMarketConfig,
   type MarketCatalogKey,
 } from '@/lib/chartUtils';
+import { downloadChartScreenshot } from '@/lib/chartScreenshot';
 import { useMediaQuery } from '@/hooks/useIsMobile';
+import { useToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 
 export type ActiveChartKey = Exclude<MarketCatalogKey, 'HASHRATE'>;
@@ -448,7 +450,9 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
   const [compareMode, setCompareMode] = useState(false);
   const [compareKeys, setCompareKeys] = useState<CompareAssetKey[]>(COMPARE_ASSET_ORDER);
   const [denomination, setDenomination] = useState<DenominationUnit>('USD');
+  const [shareState, setShareState] = useState<'idle' | 'generating' | 'done'>('idle');
   const isShortViewport = useMediaQuery(SHORT_VIEWPORT_QUERY);
+  const { toast } = useToast();
 
   const open = activeKey !== null;
   const config = getMarketModalMeta(activeKey ?? 'BTC');
@@ -490,12 +494,14 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
 
   useEffect(() => {
     setHoverIdx(null);
+    setShareState('idle');
   }, [activeKey, safeSpanIdx, compareMode, effectiveUnit]);
 
   // Reset compare mode when modal closes
   useEffect(() => {
     if (!open) {
       setCompareMode(false);
+      setShareState('idle');
     }
   }, [open]);
 
@@ -600,6 +606,83 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
       : effectiveUnit === 'BTC'
         ? 'in BTC'
         : 'in Gold (oz)';
+
+  const handleShareScreenshot = useCallback(async () => {
+    if (!hasSeries || !prices || shareState === 'generating') return;
+    setShareState('generating');
+    try {
+      const result = await downloadChartScreenshot({
+        compareMode,
+        title: config.title,
+        shortLabel: config.shortLabel,
+        accentColor: config.accentColor,
+        spanLabel: span.label,
+        spanDays: span.days,
+        isYield: config.isYield,
+        unit: effectiveUnit,
+        unitLabel,
+        prices,
+        compareSeries: compareMode ? compareSeriesList : undefined,
+        stats: effectiveStats,
+        activeIndex: effectiveIdx,
+      });
+      if (result === 'cancelled') {
+        setShareState('idle');
+        return;
+      }
+      setShareState('done');
+      toast({
+        title: result === 'shared' ? 'Chart screenshot ready' : 'Chart screenshot downloaded',
+        description: `2× high-res PNG (${compareMode ? 'Compare' : config.shortLabel} · ${span.label}).`,
+      });
+      window.setTimeout(() => setShareState('idle'), 2000);
+    } catch {
+      setShareState('idle');
+      toast({ title: 'Could not generate chart image', variant: 'destructive' });
+    }
+  }, [
+    hasSeries,
+    prices,
+    shareState,
+    compareMode,
+    config.title,
+    config.shortLabel,
+    config.accentColor,
+    config.isYield,
+    span.label,
+    span.days,
+    effectiveUnit,
+    unitLabel,
+    compareSeriesList,
+    effectiveStats,
+    effectiveIdx,
+    toast,
+  ]);
+
+  const shareButton = (
+    <button
+      type="button"
+      onClick={() => void handleShareScreenshot()}
+      disabled={!hasSeries || isLoading || shareState === 'generating'}
+      aria-label="Share chart screenshot"
+      title="Share or download 2× chart PNG"
+      className={cn(
+        'shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 min-h-[30px] text-[10.5px] font-bold transition-colors touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50 disabled:opacity-45 disabled:cursor-not-allowed',
+        shareState === 'done'
+          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+          : 'border-amber-400/40 bg-amber-400/10 text-amber-400 active:bg-amber-400/25 [@media(hover:hover)]:hover:border-amber-300/65 [@media(hover:hover)]:hover:bg-amber-400/20 [@media(hover:hover)]:hover:text-amber-300',
+      )}
+    >
+      {shareState === 'generating' ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+      ) : shareState === 'done' ? (
+        <Check className="h-3.5 w-3.5 shrink-0" />
+      ) : (
+        <ImageDown className="h-3.5 w-3.5 shrink-0" />
+      )}
+      <span>{shareState === 'done' ? 'Saved' : 'Share'}</span>
+    </button>
+  );
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onActiveKeyChange(null); }}>
@@ -709,27 +792,30 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                 </div>
 
                 {isShortViewport && (
-                  <div
-                    role="tablist"
-                    aria-label="Chart timeframe"
-                    className="flex items-center gap-1 shrink-0"
-                  >
-                    {CHART_SPANS.map((s, i) => (
-                      <ModalTapButton
-                        key={s.label}
-                        role="tab"
-                        aria-selected={i === safeSpanIdx}
-                        onActivate={() => setStoredSpanIdx(i)}
-                        className={cn(
-                          'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
-                          i === safeSpanIdx
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
-                        )}
-                      >
-                        {s.label}
-                      </ModalTapButton>
-                    ))}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div
+                      role="tablist"
+                      aria-label="Chart timeframe"
+                      className="flex items-center gap-0.5 sm:gap-1 shrink-0"
+                    >
+                      {CHART_SPANS.map((s, i) => (
+                        <ModalTapButton
+                          key={s.label}
+                          role="tab"
+                          aria-selected={i === safeSpanIdx}
+                          onActivate={() => setStoredSpanIdx(i)}
+                          className={cn(
+                            'rounded-md px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
+                            i === safeSpanIdx
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
+                          )}
+                        >
+                          {s.label}
+                        </ModalTapButton>
+                      ))}
+                    </div>
+                    {shareButton}
                   </div>
                 )}
               </div>
@@ -769,27 +855,30 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
               </p>
 
               {!isShortViewport && (
-                <div
-                  role="tablist"
-                  aria-label="Chart timeframe"
-                  className="pt-1 flex items-center gap-1"
-                >
-                  {CHART_SPANS.map((s, i) => (
-                    <ModalTapButton
-                      key={s.label}
-                      role="tab"
-                      aria-selected={i === safeSpanIdx}
-                      onActivate={() => setStoredSpanIdx(i)}
-                      className={cn(
-                        'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
-                        i === safeSpanIdx
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
-                      )}
-                    >
-                      {s.label}
-                    </ModalTapButton>
-                  ))}
+                <div className="pt-1 flex items-center justify-between gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="Chart timeframe"
+                    className="flex items-center gap-0.5 sm:gap-1"
+                  >
+                    {CHART_SPANS.map((s, i) => (
+                      <ModalTapButton
+                        key={s.label}
+                        role="tab"
+                        aria-selected={i === safeSpanIdx}
+                        onActivate={() => setStoredSpanIdx(i)}
+                        className={cn(
+                          'rounded-md px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
+                          i === safeSpanIdx
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
+                        )}
+                      >
+                        {s.label}
+                      </ModalTapButton>
+                    ))}
+                  </div>
+                  {shareButton}
                 </div>
               )}
             </div>
@@ -895,10 +984,41 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
 
                 {/* Time Span Tabs — inline in short landscape viewports so modal fits above Safari chrome */}
                 {isShortViewport && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div
+                      role="tablist"
+                      aria-label="Chart timeframe"
+                      className="flex items-center gap-0.5 sm:gap-1 shrink-0"
+                    >
+                      {CHART_SPANS.map((s, i) => (
+                        <ModalTapButton
+                          key={s.label}
+                          role="tab"
+                          aria-selected={i === safeSpanIdx}
+                          onActivate={() => setStoredSpanIdx(i)}
+                          className={cn(
+                            'rounded-md px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
+                            i === safeSpanIdx
+                              ? config.activeAccent
+                              : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
+                          )}
+                        >
+                          {s.label}
+                        </ModalTapButton>
+                      ))}
+                    </div>
+                    {shareButton}
+                  </div>
+                )}
+              </div>
+
+              {/* Time Span Tabs + Share Screenshot (portrait mobile & desktop) */}
+              {!isShortViewport && (
+                <div className="mt-2.5 flex items-center justify-between gap-2">
                   <div
                     role="tablist"
                     aria-label="Chart timeframe"
-                    className="flex items-center gap-1 shrink-0"
+                    className="flex items-center gap-0.5 sm:gap-1"
                   >
                     {CHART_SPANS.map((s, i) => (
                       <ModalTapButton
@@ -907,7 +1027,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                         aria-selected={i === safeSpanIdx}
                         onActivate={() => setStoredSpanIdx(i)}
                         className={cn(
-                          'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
+                          'rounded-md px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
                           i === safeSpanIdx
                             ? config.activeAccent
                             : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
@@ -917,32 +1037,7 @@ export function MarketChartModal({ activeKey, onActiveKeyChange }: MarketChartMo
                       </ModalTapButton>
                     ))}
                   </div>
-                )}
-              </div>
-
-              {/* Time Span Tabs (portrait mobile & desktop) */}
-              {!isShortViewport && (
-                <div
-                  role="tablist"
-                  aria-label="Chart timeframe"
-                  className="mt-2.5 flex items-center gap-1"
-                >
-                  {CHART_SPANS.map((s, i) => (
-                    <ModalTapButton
-                      key={s.label}
-                      role="tab"
-                      aria-selected={i === safeSpanIdx}
-                      onActivate={() => setStoredSpanIdx(i)}
-                      className={cn(
-                        'rounded-md px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold transition-colors',
-                        i === safeSpanIdx
-                          ? config.activeAccent
-                          : 'text-muted-foreground/55 active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40 [@media(hover:hover)]:hover:text-foreground',
-                      )}
-                    >
-                      {s.label}
-                    </ModalTapButton>
-                  ))}
+                  {shareButton}
                 </div>
               )}
             </>
