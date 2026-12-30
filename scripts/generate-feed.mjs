@@ -415,6 +415,18 @@ function isSubItem(line) {
   return /^\s*--\s/.test(line);
 }
 
+function isPlainProseLine(trimmed, idx, lines) {
+  return (
+    Boolean(trimmed) &&
+    !isNumberedListItem(trimmed) &&
+    !isBulletListItem(trimmed) &&
+    !isSubItem(trimmed) &&
+    !trimmed.startsWith('>') &&
+    !getSectionHeadingText(trimmed, idx, lines) &&
+    !isWireTitleLine(trimmed, idx, lines)
+  );
+}
+
 function parseLabeledBullet(text) {
   const match = text.match(/^(\*{0,2})((?:[^:\n]|:(?!\s)){1,80}?)(\*{0,2}):\s+(.+)$/s);
   if (!match) return null;
@@ -567,22 +579,82 @@ function renderStandardBlocksHtml(lines) {
     }
 
     if (isNumberedListItem(trimmed)) {
-      const items = [];
-      while (i < lines.length && (isNumberedListItem(lines[i].trim()) || isSubItem(lines[i].trim()))) {
+      const entries = [];
+      let hasProseBody = false;
+
+      while (i < lines.length && isNumberedListItem(lines[i].trim())) {
         const cur = lines[i].trim();
-        if (isSubItem(cur)) {
-          items.push({ isSub: true, html: renderInlineHtml(cur.replace(/^\s*--\s*/, '')) });
-        } else {
-          const itemText = cur.replace(/^\d+[.)]\s*/, '');
-          const catMatch = itemText.match(/^(\*{0,2})([^:–—\-\n]{2,50}?)(\*{0,2})\s*[:–—\-]\s+(.+)$/s);
-          const html = catMatch
-            ? `<strong>${escapeHtml(catMatch[2].trim())}</strong> — <strong>${renderInlineHtml(catMatch[4].trim())}</strong>`
-            : `<strong>${renderInlineHtml(itemText)}</strong>`;
-          items.push({ isSub: false, html });
-        }
+        const numMatch = cur.match(/^(\d+)[.)]\s*(.*)$/);
+        const num = numMatch ? Number.parseInt(numMatch[1], 10) : entries.length + 1;
+        const itemText = numMatch ? numMatch[2] : cur.replace(/^\d+[.)]\s*/, '');
+        const catMatch = itemText.match(/^(\*{0,2})([^:–—\-\n]{2,50}?)(\*{0,2})\s*[:–—\-]\s+(.+)$/s);
+        const headlineHtml = catMatch
+          ? `<strong>${escapeHtml(catMatch[2].trim())}</strong> — <strong>${renderInlineHtml(catMatch[4].trim())}</strong>`
+          : `<strong>${renderInlineHtml(itemText)}</strong>`;
+        const subItems = [];
+        const proseLines = [];
         i++;
+
+        while (i < lines.length) {
+          const nextTrimmed = lines[i].trim();
+          if (!nextTrimmed) break;
+          if (isSubItem(nextTrimmed)) {
+            subItems.push(renderInlineHtml(nextTrimmed.replace(/^\s*--\s*/, '')));
+            i++;
+          } else if (isPlainProseLine(nextTrimmed, i, lines)) {
+            proseLines.push(nextTrimmed);
+            hasProseBody = true;
+            i++;
+          } else {
+            break;
+          }
+        }
+
+        entries.push({ num, headlineHtml, subItems, proseLines });
+
+        let lookahead = i;
+        while (lookahead < lines.length && !lines[lookahead].trim()) {
+          lookahead++;
+        }
+        if (lookahead < lines.length && isNumberedListItem(lines[lookahead].trim())) {
+          const hasBlankGap = lookahead > i;
+          const nextFollowedByProse =
+            lookahead + 1 < lines.length && isPlainProseLine(lines[lookahead + 1].trim(), lookahead + 1, lines);
+          if (!hasBlankGap || hasProseBody || nextFollowedByProse) {
+            i = lookahead;
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
       }
-      blocks.push(`<ul>${nestSubItemsHtml(items)}</ul>`);
+
+      if (hasProseBody) {
+        const startNum = entries[0]?.num ?? 1;
+        const startAttr = startNum !== 1 ? ` start="${startNum}"` : '';
+        const listItems = entries.map((entry) => {
+          const proseHtml =
+            entry.proseLines.length > 0
+              ? `<p>${entry.proseLines.map(renderInlineHtml).join('<br />')}</p>`
+              : '';
+          const subHtml =
+            entry.subItems.length > 0
+              ? `<ul>${entry.subItems.map((s) => `<li>${s}</li>`).join('')}</ul>`
+              : '';
+          return `<li>${entry.headlineHtml}${proseHtml}${subHtml}</li>`;
+        });
+        blocks.push(`<ol${startAttr}>${listItems.join('')}</ol>`);
+      } else {
+        const items = [];
+        for (const entry of entries) {
+          items.push({ isSub: false, html: entry.headlineHtml });
+          for (const sub of entry.subItems) {
+            items.push({ isSub: true, html: sub });
+          }
+        }
+        blocks.push(`<ul>${nestSubItemsHtml(items)}</ul>`);
+      }
       continue;
     }
 

@@ -335,6 +335,18 @@ function isSubItem(line: string): boolean {
   return /^\s*--\s/.test(line);
 }
 
+function isPlainProseLine(trimmed: string, idx: number, lines: string[]): boolean {
+  return (
+    Boolean(trimmed) &&
+    !isNumberedListItem(trimmed) &&
+    !isBulletListItem(trimmed) &&
+    !isSubItem(trimmed) &&
+    !trimmed.startsWith('>') &&
+    !getSectionHeadingText(trimmed, idx, lines) &&
+    !isWireTitleLine(trimmed, idx, lines)
+  );
+}
+
 /** Word-wrap styled runs onto lines that fit within maxWidth. */
 function wrapRuns(
   ctx: CanvasRenderingContext2D,
@@ -755,7 +767,9 @@ export async function renderPostScreenshotPng(
               });
             }
 
-            addWrapped(itemRuns, 30, 28, nextIsSub ? 6 : 12, (firstY) => {
+            const nextIsProse = i + 1 < lines.length && isPlainProseLine(nextTrimmed, i + 1, lines);
+
+            addWrapped(itemRuns, 30, 28, nextIsSub || nextIsProse ? 5 : 12, (firstY) => {
               ops.push({
                 type: 'line',
                 x: CONTENT_X,
@@ -763,6 +777,32 @@ export async function renderPostScreenshotPng(
                 runs: [{ text: numLabel, font: fontSpec(800, 16, false, true), color: palette.accent }],
               });
             });
+
+            // Option B: consume immediately following plain prose lines tightly coupled & indented under the headline
+            if (nextIsProse) {
+              const proseLines: string[] = [];
+              while (i + 1 < lines.length && isPlainProseLine(lines[i + 1].trim(), i + 1, lines)) {
+                i++;
+                proseLines.push(lines[i].trim());
+              }
+              const proseRuns = parseInlineRuns(proseLines.join(' '), {
+                sizePx: 16.5,
+                baseWeight: 400,
+                baseColor: palette.subText,
+                boldColor: palette.text,
+                linkColor: palette.linkText,
+              });
+              addWrapped(proseRuns, 30, 25, 12);
+
+              // Bridge blank line(s) between consecutive Option B numbered stories so dividers stay consistent
+              let lookahead = i + 1;
+              while (lookahead < lines.length && !lines[lookahead].trim()) {
+                lookahead++;
+              }
+              if (lookahead < lines.length && isNumberedListItem(lines[lookahead].trim())) {
+                i = lookahead - 1;
+              }
+            }
           } else {
             // Bullet item (- / • / –)
             if (storyIndexInBlock > 0 && nextIsSub) {

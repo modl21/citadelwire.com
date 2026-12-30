@@ -428,6 +428,48 @@ body {
   font-size: 0.9em;
 }
 
+/* Option B numbered story blocks (`1. Headline` + tightly-coupled plain prose paragraph) */
+.note-content ol.wire-stories {
+  margin-top: 0.45em;
+  margin-bottom: 0.45em;
+  padding-left: 1.45em;
+  list-style-type: decimal;
+}
+.note-content ol.wire-stories li.wire-story {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-left: 0.25em;
+}
+.note-content ol.wire-stories li.wire-story + li.wire-story {
+  margin-top: 0.85em;
+}
+.note-content ol.wire-stories li.wire-story::marker {
+  color: hsl(var(--muted-foreground) / 0.72);
+  font-weight: 700;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.note-content ol.wire-stories .wire-story-headline {
+  font-weight: 700;
+  color: hsl(var(--foreground));
+  line-height: 1.38;
+}
+.note-content ol.wire-stories li.wire-story p.wire-story-body {
+  margin-top: 0.28em;
+  margin-bottom: 0;
+  font-weight: 400;
+  font-size: 0.93em;
+  line-height: 1.56;
+  color: hsl(var(--foreground) / 0.82);
+}
+.note-content.post-detail-content ol.wire-stories li.wire-story + li.wire-story {
+  margin-top: 1.05em;
+}
+.note-content.post-detail-content ol.wire-stories li.wire-story p.wire-story-body {
+  margin-top: 0.32em;
+  line-height: 1.62;
+}
+
 /* Unordered lists */
 .note-content ul {
   margin-top: 0.4em;

@@ -99,6 +99,19 @@ function isSubItem(line: string): boolean {
   return /^\s*--\s/.test(line);
 }
 
+/** Detect if a line is plain prose (not blank, not a list/sub-item, quote, heading, or wire title). */
+function isPlainProseLine(trimmed: string, idx: number, lines: string[]): boolean {
+  return (
+    Boolean(trimmed) &&
+    !isNumberedListItem(trimmed) &&
+    !isBulletListItem(trimmed) &&
+    !isSubItem(trimmed) &&
+    !trimmed.startsWith('>') &&
+    !getSectionHeadingText(trimmed, idx, lines) &&
+    !isWireTitleLine(trimmed, idx, lines)
+  );
+}
+
 /** Render a numbered/headline list item, highlighting a leading category/title if present. */
 function renderListItem(text: string, showMoreInfo: boolean): string {
   // Match patterns like "TITLE: rest", "TITLE - rest", "TITLE — rest", "**TITLE**: rest"
@@ -182,21 +195,91 @@ function renderContent(content: string, showMoreInfo: boolean, titleClassName?: 
       continue;
     }
 
-    // Numbered list → render as bullets with highlighted category title
+    // Numbered list:
+    // - Option B (new): `1. <Headline>` followed by plain prose paragraph(s) → paired numbered story block
+    // - Legacy (archived): `1. <Headline>` followed by `-- ` sub-items → bulleted headline + nested list
     if (isNumberedListItem(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && (isNumberedListItem(lines[i].trim()) || isSubItem(lines[i].trim()))) {
-        const currentLine = lines[i].trim();
-        if (isSubItem(currentLine)) {
-          const subText = currentLine.replace(/^\s*--\s*/, '');
-          items.push(`<li class="sub-item">${renderInline(subText)}</li>`);
-        } else {
-          const itemText = currentLine.replace(/^\d+[\.\)]\s*/, '');
-          items.push(`<li>${renderListItem(itemText, showMoreInfo)}</li>`);
-        }
-        i++;
+      interface NumberedEntry {
+        num: number;
+        headline: string;
+        subItems: string[];
+        proseLines: string[];
       }
-      blocks.push(`<ul>${nestSubItems(items)}</ul>`);
+
+      const entries: NumberedEntry[] = [];
+      let hasProseBody = false;
+
+      while (i < lines.length && isNumberedListItem(lines[i].trim())) {
+        const currentLine = lines[i].trim();
+        const numMatch = currentLine.match(/^(\d+)[.)]\s*(.*)$/);
+        const num = numMatch ? Number.parseInt(numMatch[1], 10) : entries.length + 1;
+        const headline = numMatch ? numMatch[2] : currentLine.replace(/^\d+[.)]\s*/, '');
+        const subItems: string[] = [];
+        const proseLines: string[] = [];
+        i++;
+
+        while (i < lines.length) {
+          const nextTrimmed = lines[i].trim();
+          if (!nextTrimmed) break;
+          if (isSubItem(nextTrimmed)) {
+            subItems.push(nextTrimmed.replace(/^\s*--\s*/, ''));
+            i++;
+          } else if (isPlainProseLine(nextTrimmed, i, lines)) {
+            proseLines.push(nextTrimmed);
+            hasProseBody = true;
+            i++;
+          } else {
+            break;
+          }
+        }
+
+        entries.push({ num, headline, subItems, proseLines });
+
+        // Look ahead past blank lines so blank-line-separated Option B stories stay in one <ol>
+        let lookahead = i;
+        while (lookahead < lines.length && !lines[lookahead].trim()) {
+          lookahead++;
+        }
+        if (lookahead < lines.length && isNumberedListItem(lines[lookahead].trim())) {
+          const hasBlankGap = lookahead > i;
+          const nextFollowedByProse =
+            lookahead + 1 < lines.length && isPlainProseLine(lines[lookahead + 1].trim(), lookahead + 1, lines);
+          if (!hasBlankGap || hasProseBody || nextFollowedByProse) {
+            i = lookahead;
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
+      }
+
+      if (hasProseBody) {
+        const startNum = entries[0]?.num ?? 1;
+        const startAttr = startNum !== 1 ? ` start="${startNum}"` : '';
+        const listItems = entries.map((entry) => {
+          const headlineHtml = `<div class="wire-story-headline">${renderListItem(entry.headline, showMoreInfo)}</div>`;
+          const proseHtml =
+            entry.proseLines.length > 0
+              ? `<p class="wire-story-body">${entry.proseLines.map(renderInline).join('<br />')}</p>`
+              : '';
+          const subHtml =
+            entry.subItems.length > 0
+              ? `<ul class="nested">${entry.subItems.map((s) => `<li>${renderInline(s)}</li>`).join('')}</ul>`
+              : '';
+          return `<li class="wire-story">${headlineHtml}${proseHtml}${subHtml}</li>`;
+        });
+        blocks.push(`<ol class="wire-stories"${startAttr}>${listItems.join('')}</ol>`);
+      } else {
+        const items: string[] = [];
+        for (const entry of entries) {
+          items.push(`<li>${renderListItem(entry.headline, showMoreInfo)}</li>`);
+          for (const sub of entry.subItems) {
+            items.push(`<li class="sub-item">${renderInline(sub)}</li>`);
+          }
+        }
+        blocks.push(`<ul>${nestSubItems(items)}</ul>`);
+      }
       continue;
     }
 
